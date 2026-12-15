@@ -159,7 +159,7 @@
   };
   document.getElementById("moStat").addEventListener("click", (e) => { const b = e.target.closest("[data-mo]"); if (!b || b.disabled) return; moM += +b.dataset.mo; if (moM < 0) { moM = 11; moY--; } if (moM > 11) { moM = 0; moY++; } drawMo(); });
   drawMo();
-  setInterval(() => { const d = new Date(), h = document.getElementById("greetH"), t = document.getElementById("nowLine"); if (!h) return; const g = greetFor(d); if (h.textContent !== g) { h.textContent = g; document.title = document.title.replace(/^Magandang \w+/, "Magandang " + partOfDay(d)); } t.textContent = nowLine(d); }, 20000);
+  setInterval(() => { const d = new Date(), h = document.getElementById("greetH"), t = document.getElementById("nowLine"); if (!h) return; const g = greetFor(d); if (h.textContent !== g) { h.textContent = g; } t.textContent = nowLine(d); }, 20000);
   X.growBars(page);
   X.growRings(page);
   X.chart(document.getElementById("occChart"), { type: "doughnut", data: { labels: occRows.map((o) => o.l), datasets: [{ data: occRows.map((o) => o.v), backgroundColor: X.PALETTE, borderColor: X.cssColor("--panel"), borderWidth: 3, hoverOffset: 6 }] }, options: { cutout: "58%", plugins: { legend: { display: false } } } });

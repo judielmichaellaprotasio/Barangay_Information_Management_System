@@ -20,48 +20,48 @@
 
   /* roles */
   --primary:light-dark(#14532d,#e9a23b);
-  --on-primary:light-dark(#fffaf2,#0f2a1c);
-  --blue:light-dark(#1d6b3a,#9fd9ae);
-  --blue-ink:light-dark(#14472a,#d6efdc);
-  --blue-soft:light-dark(#e1f0e4,#1c4630);
+  --on-primary:light-dark(#fffaf2,#1f1505);
+  --blue:light-dark(#1d6b3a,#6fe3a3);
+  --blue-ink:light-dark(#14472a,#d3f7e2);
+  --blue-soft:light-dark(#e1f0e4,#11382a);
   --gold:#e9a23b;
-  --gold-soft:light-dark(#fbebd2,#3c2f1f);
-  --gold-ink:light-dark(#8a5710,#f4c47c);
-  --red:light-dark(#b4461f,#f0895f);
-  --red-soft:light-dark(#f8e3d9,#42251b);
-  --green:light-dark(#2f7d4f,#8fd6a8);
-  --green-soft:light-dark(#e0f0e5,#163a28);
-  --orange:light-dark(#bd6424,#f3a96c);
-  --orange-soft:light-dark(#fbe9d8,#3e2b1c);
-  --violet:light-dark(#23864a,#8fd0a3);
-  --violet-soft:light-dark(#e1f0e6,#1b3d2b);
-  --grey-soft:light-dark(#efe8dc,#1e3a2a);
+  --gold-soft:light-dark(#fbebd2,#3b2c0f);
+  --gold-ink:light-dark(#7a4b0b,#ffcd73);
+  --red:light-dark(#a43d18,#ff8c6e);
+  --red-soft:light-dark(#f8e3d9,#401c13);
+  --green:light-dark(#246a40,#5ddc93);
+  --green-soft:light-dark(#e0f0e5,#0f3a24);
+  --orange:light-dark(#a6531a,#ffb066);
+  --orange-soft:light-dark(#fbe9d8,#3b2613);
+  --violet:light-dark(#1d6b3e,#74d4e6);
+  --violet-soft:light-dark(#e1f0e6,#0d3438);
+  --grey-soft:light-dark(#efe8dc,#183527);
 
   /* chart series (resolved in JS) */
-  --c-navy:light-dark(#14532d,#9fd9ae);
-  --c-steel:light-dark(#23864a,#4fae6e);
-  --c-teal:light-dark(#9fd3a9,#9fd3a9);
+  --c-navy:light-dark(#14532d,#6fe3a3);
+  --c-steel:light-dark(#23864a,#3fbf78);
+  --c-teal:light-dark(#9fd3a9,#74d4e6);
   --c-amber:#e9a23b;
   --c-rust:light-dark(#c4532a,#e5764a);
-  --c-green:light-dark(#2f7d4f,#8fd6a8);
+  --c-green:light-dark(#2f7d4f,#5ddc93);
   --c-orange:light-dark(#d9822b,#f3a96c);
-  --c-grey:light-dark(#b9c0c6,#4f6b58);
+  --c-grey:light-dark(#b9c0c6,#3d5a4a);
   --c-deep:light-dark(#8c3416,#b4461f);
 
-  --bg:light-dark(#f2ebdf,#0a1f14);
-  --panel:light-dark(#fffbf4,#11291c);
-  --panel-2:light-dark(#f8f2e7,#153424);
-  --ink:light-dark(#142a1e,#f3ede2);
-  --muted:light-dark(#5f6f64,#a3b8a9);
-  --line:light-dark(#e7decf,#22432f);
-  --line-strong:light-dark(#d5c9b5,#2e5a3f);
+  --bg:light-dark(#f2ebdf,#06130d);
+  --panel:light-dark(#fffbf4,#0e2419);
+  --panel-2:light-dark(#f8f2e7,#12301f);
+  --ink:light-dark(#142a1e,#ecf6ef);
+  --muted:light-dark(#4e5e55,#9cbcaa);
+  --line:light-dark(#e7decf,#1d4230);
+  --line-strong:light-dark(#d5c9b5,#2c6146);
 
-  --side:light-dark(#fbf6ed,#0f281b);
-  --side-ink:light-dark(#14532d,#e3efe6);
-  --side-muted:light-dark(#7b8692,#93ab9a);
+  --side:light-dark(#fbf6ed,#040f09);
+  --side-ink:light-dark(#14532d,#dcebe1);
+  --side-muted:light-dark(#5c6b63,#7f9f8c);
   --side-hover:light-dark(rgba(20,83,45,.07),rgba(255,255,255,.07));
-  --side-active:light-dark(#14532d,#e6f1e9);
-  --side-active-ink:light-dark(#fffaf2,#0f2a1c);
+  --side-active:light-dark(#14532d,#1f8a52);
+  --side-active-ink:light-dark(#fffaf2,#f2fff7);
 
   --r-sm:8px; --r:14px; --r-lg:18px;
   --shadow:0 1px 2px light-dark(rgba(60,40,10,.05),rgba(0,0,0,.25)),0 6px 18px -8px light-dark(rgba(60,40,10,.14),rgba(0,0,0,.45));
@@ -915,3 +915,97 @@ button.pg-t:hover{transform:translateY(-1px);box-shadow:0 4px 12px -6px rgba(0,0
 @media print{.cf-print{display:block!important}.cf-print .cf-page{page:census;break-after:page}.cf-print .cf-page:last-child{break-after:auto}.cf-print .cf{border:0;padding:0}.cf-print .cf-scroll{overflow:visible;border:0}.cf-print .cf-t{min-width:0;font-size:7.5pt}.cf-print .cf-t thead th{font-size:6.5pt}.cf-print .cf-t td{height:auto;padding:2px 3px}}
 .cf-pending{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:#f6e3b4;color:#6b4a00;font-size:11.5px;font-weight:700}
 .seal{object-fit:contain;border-radius:50%;user-select:none}.doc-paper .wm img{width:70%;max-width:340px;height:auto}
+
+/* ---------- Dark mode: richer night-green palette ---------- */
+  /* layered night-green background with soft glows */
+  :root[data-theme=dark] body{background:radial-gradient(1100px 520px at 0% -10%,rgba(47,168,90,.16),transparent 60%),radial-gradient(900px 480px at 110% 10%,rgba(116,212,230,.08),transparent 60%),radial-gradient(800px 600px at 80% 110%,rgba(233,162,59,.07),transparent 60%),var(--bg);background-attachment:fixed}
+  :root[data-theme=dark] .top{background:color-mix(in srgb,#06130d 78%,transparent);border-bottom-color:rgba(111,227,163,.12)}
+  :root[data-theme=dark] .side{background:linear-gradient(180deg,#071a10 0%,#040f09 55%,#030b07 100%);border-right-color:rgba(111,227,163,.1)}
+  :root[data-theme=dark] .nav a:hover{background:rgba(111,227,163,.08)}
+  :root[data-theme=dark] .nav a.active{background:linear-gradient(135deg,#25a35f,#177a45);color:#f2fff7;box-shadow:0 8px 22px -10px rgba(47,200,110,.65),inset 0 1px 0 rgba(255,255,255,.18)}
+  :root[data-theme=dark] .nav a.active svg{color:#f2fff7}
+  /* panels: lifted, with a faint top light and tinted border */
+  :root[data-theme=dark] .panel,:root[data-theme=dark] .stat,:root[data-theme=dark] .qk,:root[data-theme=dark] .prk,:root[data-theme=dark] .pg-t,:root[data-theme=dark] .mem-row,:root[data-theme=dark] .ev{background:linear-gradient(180deg,#123222 0%,#0e2419 100%);border-color:rgba(111,227,163,.13);box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 14px 30px -18px rgba(0,0,0,.75)}
+  :root[data-theme=dark] .panel-h{border-bottom-color:rgba(111,227,163,.1)}
+  :root[data-theme=dark] .qk:hover,:root[data-theme=dark] .prk:hover{border-color:rgba(111,227,163,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 0 0 1px rgba(111,227,163,.12),0 18px 34px -16px rgba(47,200,110,.35)}
+  /* stat cards: each tone gets its own coloured edge and glow */
+  :root[data-theme=dark] .stat{position:relative;overflow:hidden}
+  :root[data-theme=dark] .stat{border-top:2px solid color-mix(in srgb,var(--tone) 70%,transparent)}
+  :root[data-theme=dark] .stat .k .ico{box-shadow:0 0 16px -4px color-mix(in srgb,var(--tone) 60%,transparent),inset 0 1px 0 rgba(255,255,255,.12)}
+  :root[data-theme=dark] .stat::after{content:"";position:absolute;right:-40px;top:-40px;width:140px;height:140px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--tone,#6fe3a3) 22%,transparent),transparent 70%);pointer-events:none}
+  .stat.gold{--tone:#ffcd73}.stat.green{--tone:#5ddc93}.stat.red{--tone:#ff8c6e}.stat.orange{--tone:#ffb066}.stat.violet{--tone:#74d4e6}.stat.blue{--tone:#7cc4ff}
+  :root[data-theme=dark] .stat .v{color:#f4fbf6;text-shadow:0 0 24px color-mix(in srgb,var(--tone) 30%,transparent)}
+  /* tables */
+  :root[data-theme=dark] .t th{background:#0b2016;color:#a9c9b6;border-bottom-color:rgba(111,227,163,.14)}
+  :root[data-theme=dark] .t td{border-bottom-color:rgba(111,227,163,.08)}
+  :root[data-theme=dark] .t tbody tr:nth-child(even){background:rgba(255,255,255,.015)}
+  :root[data-theme=dark] .t tbody tr:hover{background:rgba(111,227,163,.07)}
+  :root[data-theme=dark] .tabs button.on{color:#f4fbf6}
+  :root[data-theme=dark] .tabs button.on .c{background:rgba(111,227,163,.18);color:#d3f7e2}
+  /* fields and buttons */
+  :root[data-theme=dark] .input,:root[data-theme=dark] .cs-btn{background:#0a1d14;border-color:#244d38}
+  :root[data-theme=dark] .input:focus,:root[data-theme=dark] .cs-btn:focus-visible{border-color:#6fe3a3;box-shadow:0 0 0 3px rgba(111,227,163,.2)}
+  :root[data-theme=dark] .btn:not(.primary):not(.gold):not(.danger):not(.ghost):not(.ghost-w){background:#10291d;border-color:#2a5a41}
+  :root[data-theme=dark] .btn:not(.primary):not(.gold):not(.danger):not(.ghost):not(.ghost-w):hover{background:#15362a;border-color:#3a7a58}
+  :root[data-theme=dark] .btn.ghost{background:transparent;border-color:transparent}
+  :root[data-theme=dark] .btn.ghost:hover{background:rgba(111,227,163,.08)}
+  :root[data-theme=dark] .btn.primary{background:linear-gradient(180deg,#f2b553,#e39a2c);border-color:#e9a23b;color:#1f1505;box-shadow:0 8px 20px -10px rgba(233,162,59,.6)}
+  :root[data-theme=dark] .btn.danger{box-shadow:0 8px 20px -12px rgba(255,140,110,.5)}
+  /* popovers, menus, dialogs */
+  :root[data-theme=dark] .modal,:root[data-theme=dark] .pop,:root[data-theme=dark] .palette,:root[data-theme=dark] .cs-menu{background:linear-gradient(180deg,#123222,#0c2117);border-color:rgba(111,227,163,.16);box-shadow:0 30px 70px -24px rgba(0,0,0,.85),0 0 0 1px rgba(111,227,163,.06)}
+  :root[data-theme=dark] .modal-h,:root[data-theme=dark] .modal-f{border-color:rgba(111,227,163,.12)}
+  :root[data-theme=dark] .overlay{background:rgba(1,8,4,.62)}
+  :root[data-theme=dark] .notice{border:1px solid rgba(111,227,163,.14)}
+  :root[data-theme=dark] .badge{box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 22%,transparent)}
+  :root[data-theme=dark] .who,:root[data-theme=dark] .side-user{background:rgba(111,227,163,.06)}
+  :root[data-theme=dark] .notice a,:root[data-theme=dark] p a:not(.btn),:root[data-theme=dark] td a:not(.btn),:root[data-theme=dark] .kv a{color:#7fe8ad}
+  :root[data-theme=dark] .cf{background:#fffdf7}
+@media (prefers-color-scheme:dark){
+  /* layered night-green background with soft glows */
+  :root:not([data-theme=light]) body{background:radial-gradient(1100px 520px at 0% -10%,rgba(47,168,90,.16),transparent 60%),radial-gradient(900px 480px at 110% 10%,rgba(116,212,230,.08),transparent 60%),radial-gradient(800px 600px at 80% 110%,rgba(233,162,59,.07),transparent 60%),var(--bg);background-attachment:fixed}
+  :root:not([data-theme=light]) .top{background:color-mix(in srgb,#06130d 78%,transparent);border-bottom-color:rgba(111,227,163,.12)}
+  :root:not([data-theme=light]) .side{background:linear-gradient(180deg,#071a10 0%,#040f09 55%,#030b07 100%);border-right-color:rgba(111,227,163,.1)}
+  :root:not([data-theme=light]) .nav a:hover{background:rgba(111,227,163,.08)}
+  :root:not([data-theme=light]) .nav a.active{background:linear-gradient(135deg,#25a35f,#177a45);color:#f2fff7;box-shadow:0 8px 22px -10px rgba(47,200,110,.65),inset 0 1px 0 rgba(255,255,255,.18)}
+  :root:not([data-theme=light]) .nav a.active svg{color:#f2fff7}
+  /* panels: lifted, with a faint top light and tinted border */
+  :root:not([data-theme=light]) .panel,:root:not([data-theme=light]) .stat,:root:not([data-theme=light]) .qk,:root:not([data-theme=light]) .prk,:root:not([data-theme=light]) .pg-t,:root:not([data-theme=light]) .mem-row,:root:not([data-theme=light]) .ev{background:linear-gradient(180deg,#123222 0%,#0e2419 100%);border-color:rgba(111,227,163,.13);box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 14px 30px -18px rgba(0,0,0,.75)}
+  :root:not([data-theme=light]) .panel-h{border-bottom-color:rgba(111,227,163,.1)}
+  :root:not([data-theme=light]) .qk:hover,:root:not([data-theme=light]) .prk:hover{border-color:rgba(111,227,163,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 0 0 1px rgba(111,227,163,.12),0 18px 34px -16px rgba(47,200,110,.35)}
+  /* stat cards: each tone gets its own coloured edge and glow */
+  :root:not([data-theme=light]) .stat{position:relative;overflow:hidden}
+  :root:not([data-theme=light]) .stat{border-top:2px solid color-mix(in srgb,var(--tone) 70%,transparent)}
+  :root:not([data-theme=light]) .stat .k .ico{box-shadow:0 0 16px -4px color-mix(in srgb,var(--tone) 60%,transparent),inset 0 1px 0 rgba(255,255,255,.12)}
+  :root:not([data-theme=light]) .stat::after{content:"";position:absolute;right:-40px;top:-40px;width:140px;height:140px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--tone,#6fe3a3) 22%,transparent),transparent 70%);pointer-events:none}
+  .stat.gold{--tone:#ffcd73}.stat.green{--tone:#5ddc93}.stat.red{--tone:#ff8c6e}.stat.orange{--tone:#ffb066}.stat.violet{--tone:#74d4e6}.stat.blue{--tone:#7cc4ff}
+  :root:not([data-theme=light]) .stat .v{color:#f4fbf6;text-shadow:0 0 24px color-mix(in srgb,var(--tone) 30%,transparent)}
+  /* tables */
+  :root:not([data-theme=light]) .t th{background:#0b2016;color:#a9c9b6;border-bottom-color:rgba(111,227,163,.14)}
+  :root:not([data-theme=light]) .t td{border-bottom-color:rgba(111,227,163,.08)}
+  :root:not([data-theme=light]) .t tbody tr:nth-child(even){background:rgba(255,255,255,.015)}
+  :root:not([data-theme=light]) .t tbody tr:hover{background:rgba(111,227,163,.07)}
+  :root:not([data-theme=light]) .tabs button.on{color:#f4fbf6}
+  :root:not([data-theme=light]) .tabs button.on .c{background:rgba(111,227,163,.18);color:#d3f7e2}
+  /* fields and buttons */
+  :root:not([data-theme=light]) .input,:root:not([data-theme=light]) .cs-btn{background:#0a1d14;border-color:#244d38}
+  :root:not([data-theme=light]) .input:focus,:root:not([data-theme=light]) .cs-btn:focus-visible{border-color:#6fe3a3;box-shadow:0 0 0 3px rgba(111,227,163,.2)}
+  :root:not([data-theme=light]) .btn:not(.primary):not(.gold):not(.danger):not(.ghost):not(.ghost-w){background:#10291d;border-color:#2a5a41}
+  :root:not([data-theme=light]) .btn:not(.primary):not(.gold):not(.danger):not(.ghost):not(.ghost-w):hover{background:#15362a;border-color:#3a7a58}
+  :root:not([data-theme=light]) .btn.ghost{background:transparent;border-color:transparent}
+  :root:not([data-theme=light]) .btn.ghost:hover{background:rgba(111,227,163,.08)}
+  :root:not([data-theme=light]) .btn.primary{background:linear-gradient(180deg,#f2b553,#e39a2c);border-color:#e9a23b;color:#1f1505;box-shadow:0 8px 20px -10px rgba(233,162,59,.6)}
+  :root:not([data-theme=light]) .btn.danger{box-shadow:0 8px 20px -12px rgba(255,140,110,.5)}
+  /* popovers, menus, dialogs */
+  :root:not([data-theme=light]) .modal,:root:not([data-theme=light]) .pop,:root:not([data-theme=light]) .palette,:root:not([data-theme=light]) .cs-menu{background:linear-gradient(180deg,#123222,#0c2117);border-color:rgba(111,227,163,.16);box-shadow:0 30px 70px -24px rgba(0,0,0,.85),0 0 0 1px rgba(111,227,163,.06)}
+  :root:not([data-theme=light]) .modal-h,:root:not([data-theme=light]) .modal-f{border-color:rgba(111,227,163,.12)}
+  :root:not([data-theme=light]) .overlay{background:rgba(1,8,4,.62)}
+  :root:not([data-theme=light]) .notice{border:1px solid rgba(111,227,163,.14)}
+  :root:not([data-theme=light]) .badge{box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 22%,transparent)}
+  :root:not([data-theme=light]) .who,:root:not([data-theme=light]) .side-user{background:rgba(111,227,163,.06)}
+  :root:not([data-theme=light]) .notice a,:root:not([data-theme=light]) p a:not(.btn),:root:not([data-theme=light]) td a:not(.btn),:root:not([data-theme=light]) .kv a{color:#7fe8ad}
+  :root:not([data-theme=light]) .cf{background:#fffdf7}
+}
+
+/* stat card accent colours (used by dark mode) */
+.stat{--tone:#6fe3a3}.stat.gold{--tone:#ffcd73}.stat.green{--tone:#5ddc93}.stat.red{--tone:#ff8c6e}.stat.orange{--tone:#ffb066}.stat.violet{--tone:#74d4e6}.stat.blue{--tone:#7cc4ff}
+.auth-art .brand small,.pub-foot .brand small{color:rgba(255,255,255,.75)}

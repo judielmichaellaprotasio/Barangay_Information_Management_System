@@ -1,7 +1,7 @@
 /* Public landing page */
 (function () {
   const { ui: X, data: D } = BIMS;
-  document.title = "Barangay Southern Davao · Online services";
+  document.title = "Barangay Information Management System · Barangay Southern Davao";
 
   // Panorama of the barangay hall at sunrise (original illustration)
   const tree = (x, s = 1) => `<g transform="translate(${x} 0) scale(${s})" transform-origin="${x} 330"><path d="M0 330 C2 290 1 260 4 230" stroke="#5b4632" stroke-width="7" fill="none"/><path d="M4 232 C-30 220 -52 236 -66 256 C-40 240 -18 238 4 236Z M4 232 C40 214 64 226 78 246 C52 234 30 234 4 236Z M4 230 C-14 200 -40 192 -58 196 C-34 204 -14 214 4 232Z M4 230 C22 196 48 188 66 194 C42 202 22 214 4 232Z M4 228 C6 200 0 182 -6 170 C10 186 10 206 4 230Z" fill="#3f8f7d"/><path d="M4 232 C40 214 64 226 78 246 C52 234 30 234 4 236Z M4 230 C22 196 48 188 66 194 C42 202 22 214 4 232Z" fill="#6fb3a0"/></g>`;
