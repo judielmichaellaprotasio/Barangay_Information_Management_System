@@ -20,7 +20,8 @@
     "#bims-boot .bb-waves{position:absolute;left:0;right:0;bottom:0;height:34vh;min-height:150px;pointer-events:none}" +
     "#bims-boot .bb-waves svg{width:100%;height:100%;display:block}" +
     "#bims-boot .bb-w1{animation:bbDrift 7s ease-in-out infinite}#bims-boot .bb-w3{animation:bbDrift 9s ease-in-out infinite reverse}" +
-    "#bims-boot .bb-content{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:18px;margin-bottom:12vh}" +
+    "#bims-boot .bb-content{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:18px;margin-bottom:12vh;max-width:min(560px,100%);text-align:center}" +
+    "#bims-boot .bb-addr{text-wrap:balance;line-height:1.45}" +
     "@keyframes bbSpin{to{transform:rotate(360deg)}}@keyframes bbFloat{50%{transform:translateY(-8px)}}@keyframes bbFill{0%{width:0}35%{width:42%}70%{width:78%}100%{width:100%}}@keyframes bbDrift{50%{transform:translateX(-24px)}}" +
     "@media (prefers-reduced-motion:reduce){#bims-boot *{animation-duration:0s!important;animation-iteration-count:1!important}#bims-boot .bb-bar i{animation:bbFill " + DURATION + "ms linear forwards!important}}";
   var style = document.createElement("style");
@@ -36,7 +37,7 @@
   boot.innerHTML =
     '<div class="bb-content">' +
       '<img class="bb-seal" src="assets/img/seal-256.png" alt="" aria-hidden="true">' +
-      '<div><h1>Barangay Information Management System</h1><p style="margin-top:8px">Panabo City · Davao del Norte</p></div>' +
+      '<div><h1>Barangay Information Management System</h1><p class="bb-addr" style="margin-top:8px">Barangay Southern Davao, Panabo City, Davao del Norte 8105</p></div>' +
       '<div class="bb-bar" aria-hidden="true"><i></i></div>' +
       '<div class="bb-row"><span id="bb-msg">Starting up…</span><b id="bb-pct">0%</b></div>' +
     '</div>' +

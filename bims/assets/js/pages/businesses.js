@@ -1,54 +1,154 @@
-/* Business & Livelihood — Module 7 */
 (function () {
-  const { ui: X, data: D, util: U } = BIMS;
-  const page = X.shell({ page: "businesses", title: "Businesses", crumbs: ["Records", "Businesses"], sub: "Businesses owned or operated by residents. One resident can be linked to several businesses.", actions: X.can("edit") ? `<button class="btn primary" id="newBtn">${X.icon("store")}Register business</button>` : "" });
+  const { ui: X, data: D, util: U, residentWorkflow: W, workspaceUI: H } = BIMS;
+  const canEdit = X.can('businesses') && X.can('edit');
+  const page = X.shell({
+    page: 'businesses',
+    title: 'Business Registry',
+    crumbs: ['Community Records', 'Businesses'],
+    actions: canEdit ? '<button class="btn primary" id="addBusiness">Add business</button>' : ''
+  });
   if (!page) return;
-  const Bz = D.businesses, st = X.countBy(Bz, "status"), cat = X.countBy(Bz, "category");
-  const selfEmp = D.residents.filter((r) => r.employment === "Self-Employed").length;
 
-  // Summary cards follow the table's filters (e.g. a purok); "all" shows every record.
-  const kpi = (ROWS, f = {}) => { const Bz = ROWS, st = X.countBy(Bz, "status"), selfEmp = D.residents.filter((r) => r.employment === "Self-Employed" && (!f.purok || r.purok === f.purok)).length; return `${X.scopeNote(f, { purok: "", type: "Type", category: "Category", status: "Status", sex: "Sex" })}
-  <section class="stats">
-    ${X.stat({ l: "Registered businesses", v: Bz.length, i: "store" })}
-    ${X.stat({ l: "Operating", v: st["Operating"] || 0, i: "circle-check", tone: "green" })}
-    ${X.stat({ l: "Temporarily closed", v: st["Temporarily Closed"] || 0, i: "pause-circle", tone: "gold" })}
-    ${X.stat({ l: "Pending verification", v: st["Pending Verification"] || 0, i: "hourglass", tone: "orange" })}
-    ${X.stat({ l: "Self-employed residents", v: selfEmp, i: "briefcase", tone: "violet" })}
-  </section>`; };
-  const drawKpi = (rows, f) => { const el = document.getElementById("kpi"); if (!el) return; el.innerHTML = kpi(rows, f); X.paint(); };
-  page.innerHTML = `
-  <div id="kpi"></div>
-  <div class="grid g-main">
-    <section class="panel" id="tbl"></section>
-    <section class="panel" style="align-self:start"><div class="panel-h"><div><h2>By category</h2><p>All statuses</p></div></div><div class="panel-b">${X.bars(Object.entries(cat).sort((a, b) => b[1] - a[1]).map(([l, v]) => ({ l, v })), X.C.green)}</div></section>
-  </div>`;
-  X.growBars(page);
-
-  const tbl = X.table(document.getElementById("tbl"), {
-    onScope: drawKpi,
-    rows: Bz, keys: ["id", "name", "ownerName", "category", "address"], ph: "Search business, owner or address",
-    tabs: { k: "status", o: ["Operating", "Temporarily Closed", "Pending Verification", "Permanently Closed"] },
-    filters: [...X.brgyFilter(), { k: "purok", l: "Purok", o: D.PUROKS }, { k: "category", l: "Category", o: Object.keys(cat) }],
-    cols: [
-      { k: "name", l: "Business", lead: true, r: (b) => `<b>${X.esc(b.name)}</b><br><small class="muted">${b.id} · ${X.esc(b.category)}</small>` },
-      ...X.brgyCol(),
-      { k: "ownerName", l: "Owner", r: (b) => `<a href="residents.html#${b.owner}">${X.esc(b.ownerName)}</a><br><small class="muted">${b.ownership}</small>` },
-      { k: "purok", l: "Location", hide: 1, r: (b) => `${X.esc(b.address)}<br><small class="muted">${X.esc(X.shortPurok(b.purok))}</small>` },
-      { k: "permit", l: "Permit", r: (b) => (b.permit ? `<span class="mono">${b.permit}</span>` : '<span class="muted small">None on file</span>') },
-      { k: "status", l: "Status", r: (b) => X.badge(b.status) },
+  page.innerHTML = '<section class="stats" id="businessStats"></section><section class="panel workflow-list" id="businessTable"></section>';
+  const params = new URLSearchParams(location.search);
+  const resident = U.byId[params.get('declaration')];
+  const declaration = canEdit && X.can('residents') && resident?.status==='Verified' && resident.businessOwner==='Yes' ? resident : null;
+  const mount = page.querySelector('#businessTable');
+  const table = X.table(mount, {
+    rows: D.businesses,
+    summaryFilters:true,
+    emptyTitle:'No business records',
+    keys: ['id', 'name', 'category', 'ownerName', 'address', 'purok'],
+    ph: 'Search business, owner or address',
+    filters: [
+      {k: 'purok', l: 'Business location', o: W.businessLocations},
+      {k: 'category', l: 'Business type', o: W.businessCategories},
+      {k: 'status', l: 'Status', o: W.businessStatuses},
+      {k:'scope',l:'Record scope',o:['Local establishments'],test:W.isLocalEstablishment}
     ],
-    onRow: (b) => {
-      const m = X.modal({ title: b.name, sub: `${b.id} · ${b.category}`, drawer: true, body: `<div>${X.badge(b.status)}</div><div class="kv"><div><span class="k">Owner</span><span class="v"><a href="residents.html#${b.owner}">${X.esc(b.ownerName)}</a></span></div><div><span class="k">Ownership type</span><span class="v">${b.ownership}</span></div><div><span class="k">Address</span><span class="v">${X.esc(b.address)}</span></div><div><span class="k">Purok</span><span class="v">${X.esc(b.purok)}</span></div><div><span class="k">Permit no.</span><span class="v">${b.permit || "None on file"}</span></div></div>`, foot: X.can("edit") ? `<button class="btn" id="st">Change status</button><a class="btn primary" href="documents.html#new-${b.owner}">${X.icon("file-plus")}Business clearance</a>` : "" });
-      m.$("#st")?.addEventListener("click", () => { const s = ["Operating", "Temporarily Closed", "Permanently Closed"]; b.status = s[(s.indexOf(b.status) + 1) % 3]; m.close(); tbl.render(); X.toast("Status changed", `${b.name} is now ${b.status.toLowerCase()}.`); });
-    },
+    sort: 'name',
+    cols: [
+      {k: 'name', l: 'Business', lead: true, r: b => X.person(b.name, b.id)},
+      {k: 'category', l: 'Type'},
+      {k: 'purok', l: 'Business location'},
+      {k: 'ownerName', l: 'Owner'},
+      {k: 'status', l: 'Status', r: b => X.badge(b.status)}
+    ],
+    onRow: view
+  });
+  function renderStats() {
+    const purok = table.state.f.purok;
+    const records = D.businesses.filter(b => !purok || b.purok === purok);
+    page.querySelector('#businessStats').innerHTML = [
+      X.stat({l: 'Registry records', v: records.length, i: 'store',link:{page:'businesses',query:{purok},fragment:'businessTable'}}),
+      X.stat({l: 'Local establishments', v: records.filter(W.isLocalEstablishment).length, i: 'store',link:{page:'businesses',query:{purok,scope:'Local establishments'},fragment:'businessTable'}}),
+      ...W.businessStatuses.map(status => X.stat({l: status, v: records.filter(b => b.status === status).length, i: 'store',link:{page:'businesses',query:{purok,status},fragment:'businessTable'}}))
+    ].join('');
+    table.render();
+  }
+  const purok = params.get('purok');
+  if (W.businessLocations.includes(purok)) {
+    mount.querySelector('[data-f="purok"]').value = purok;
+    mount.querySelector('[data-f="purok"]').dispatchEvent(new Event('change', {bubbles: true}));
+  }
+  mount.addEventListener('change', event => {
+    if (event.target.dataset.f === 'purok') renderStats();
   });
 
-  document.getElementById("newBtn")?.addEventListener("click", () => {
-    const m = X.modal({ title: "Register a business", size: "lg", body: `<div class="grid-form">${X.fields([
-      { n: "name", l: "Business name", req: 1, span: 2 }, { n: "cat", l: "Category", t: "select", o: ["Sari-sari Store", "Food Business", "Restaurant / Eatery", "Retail", "Wholesale", "Agriculture-Related Business", "Transportation", "Construction", "Online Business", "Personal Services", "Repair Services", "Manufacturing", "Other"], req: 1 },
-      { n: "owner", l: "Owner / operator (resident)", t: "select", o: D.residents.filter((r) => r.age >= 18).slice(0, 80).map((r) => `${r.id} — ${U.fullName(r)}`), req: 1, span: 2 }, { n: "own", l: "Ownership type", t: "select", o: ["Owner", "Co-owner", "Operator", "Family Business Member", "Other"], req: 1 },
-      { n: "addr", l: "Business address", req: 1, span: 2 }, { n: "purok", l: "Purok", t: "select", o: D.PUROKS, req: 1 }, { n: "permit", l: "Permit / registration no.", optional: 1 }, { n: "contact", l: "Contact number", t: "tel", optional: 1 },
-    ])}</div>`, foot: `<button class="btn" data-close>Cancel</button><button class="btn primary" id="ok">Submit for review</button>` });
-    m.$("#ok").onclick = () => { if (!X.validate(m.el)) return; m.close(); X.toast("Business submitted", "Marked pending verification and linked to the owner's record."); };
-  });
+  function view(record) {
+    const linked = U.byId[record.owner];
+    const owner = linked && X.can('residents') ? H.residentLink(linked) : H.value(record.ownerName);
+    const canLink = declaration && !record.owner;
+    const m = X.modal({
+      title: record.name,
+      sub: H.value(record.id),
+      size: 'lg',
+      body: '<div class="workflow-stack">' + X.badge(record.status) + H.kv([
+        ['Business type', record.category], ['Other business type',record.categoryOther], ['Business location', record.purok], ['Business address', record.address],
+        ['Clearance reference', record.permit], ['Last updated', record.updated]
+      ]) + H.section('Owner', owner + '<p class="small muted">' + (linked ? 'Linked resident' : 'Unlinked owner') + '</p>') + '</div>',
+      foot: '<button class="btn" data-close>Close</button>' + (canEdit ? '<button class="btn primary" id="editBusiness">Edit business</button>' : '')
+        + (canLink ? '<button class="btn" id="linkDeclaration">Review link to declared owner</button>' : '')
+    });
+    m.$('#editBusiness')?.addEventListener('click', () => { m.close(); edit(record); });
+    m.$('#linkDeclaration')?.addEventListener('click', () => { m.close(); edit(record,declaration); });
+  }
+
+  function edit(record,preselectedOwner) {
+    const draft = record || (preselectedOwner ? {
+      name:preselectedOwner.declaredBusinessName,
+      category:W.businessCategories.includes(preselectedOwner.declaredBusinessType)?preselectedOwner.declaredBusinessType:'',
+      categoryOther:preselectedOwner.declaredBusinessTypeOther,
+      purok:W.businessLocations.includes(preselectedOwner.declaredBusinessPurok)?preselectedOwner.declaredBusinessPurok:'',
+      address:preselectedOwner.declaredBusinessLocation
+    } : {});
+    const ownerId = preselectedOwner?.id || record?.owner;
+    const owners = D.residents.filter(r => r.id === record?.owner || X.can('residents') && r.status === 'Verified').map(r => H.label(r.id));
+    const fields = [
+      {n: 'name', l: 'Business name', req: 1, span: 'all'},
+      {n: 'category', l: 'Business type', t: 'select', o: W.businessCategories, req: 1},
+      {n: 'categoryOther', l: 'Other business type', when:['category','Other']},
+      {n: 'status', l: 'Status', t: 'select', o: W.businessStatuses, req: 1},
+      {n: 'purok', l: 'Business location', t: 'select', o: W.businessLocations, req: 1},
+      {n: 'address', l: 'Business address', optional: true},
+      {n: 'owner', l: 'Link resident owner', t: 'select', o: owners, span: 'all'},
+      {n: 'ownerName', l: 'Unlinked owner name', span: 'all'},
+      {n: 'permit', l: 'Clearance reference (optional)', span: 'all'}
+    ];
+    const m = X.modal({
+      title: record ? 'Edit business' : 'Add business',
+      size: 'lg',
+      body: '<div class="grid-form">' + H.fields(fields, {...draft, status: record?.status || 'Pending Verification', owner: H.label(ownerId), ownerName: ownerId ? '' : draft.ownerName}) + '</div><p role="alert" class="workflow-issue" data-issue></p>',
+      foot: '<button class="btn" data-close>Cancel</button><button class="btn primary" id="saveBusiness">Save business</button>'
+    });
+    H.conditional(m.el,fields);
+    const ownerField = m.$('[name="ownerName"]');
+    function syncOwner() {
+      const linked = Boolean(m.$('[name="owner"]').value);
+      ownerField.closest('.field').hidden = linked;
+      ownerField.disabled = linked;
+      ownerField.required = !linked;
+      if(linked&&ownerField.getAttribute?.('aria-invalid')==='true') X.markField(ownerField,false);
+    }
+    m.$('[name="owner"]').addEventListener('change', syncOwner);
+    syncOwner();
+    m.$('#saveBusiness').onclick = () => {
+      if (!X.validate(m.el)) return;
+      try {
+        const values = H.extract(m.el);
+        const saved = W.saveBusiness({...values, owner: H.chosen(values.owner)}, record?.id);
+        W.applyRecords();
+        renderStats();
+        m.close();
+        X.toast('Business saved', saved.id);
+      } catch (error) {
+        H.issue(m.el, error);
+      }
+    };
+  }
+
+  document.querySelector('#addBusiness')?.addEventListener('click', () => edit());
+  renderStats();
+  if (declaration) {
+    const panel=document.createElement('section');
+    panel.className='panel workflow-member';
+    panel.innerHTML='<h2>Review business declaration</h2>'+H.kv([
+      ['Resident',U.fullName(declaration)],['Name',declaration.declaredBusinessName],
+      ['Type',declaration.declaredBusinessTypeOther||declaration.declaredBusinessType],
+      ['Business location',declaration.declaredBusinessPurok],['Address',declaration.declaredBusinessLocation]
+    ])+'<p class="muted">Search existing businesses first. To link an existing record, open it and review the owner before saving. Unknown locations must remain pending verification.</p>'
+      +'<div class="workflow-actions"><button type="button" class="btn" id="findDeclaration">Search existing</button>'
+      +'<button type="button" class="btn primary" id="addDeclaration">Review as new business</button></div>';
+    page.insertBefore(panel,mount);
+    panel.querySelector('#findDeclaration').onclick=()=>{
+      const search=mount.querySelector('[data-q]');
+      search.value=declaration.declaredBusinessName||'';
+      search.dispatchEvent(new Event('input',{bubbles:true}));
+      search.focus();
+    };
+    panel.querySelector('#addDeclaration').onclick=()=>edit(null,declaration);
+  }
+  const selected = D.businesses.find(b => encodeURIComponent(b.id) === location.hash.slice(1));
+  if (selected) view(selected);
 })();
+

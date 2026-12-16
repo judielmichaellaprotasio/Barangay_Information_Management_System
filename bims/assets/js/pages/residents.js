@@ -1,140 +1,246 @@
-/* Resident Information Management — Module 2 */
-(function () {
-  const { ui: X, data: D, util: U } = BIMS;
-  const page = X.shell({ page: "residents", title: "Residents", crumbs: ["Records", "Residents"], sub: "The official resident database. Online registrations stay pending until residency is verified by authorized staff.", actions: `<button class="btn" id="exportBtn">${X.icon("download")}Export list</button>${X.can("edit") ? `<button class="btn primary" id="newBtn">${X.icon("user-plus")}Register resident</button>` : ""}` });
-  if (!page) return;
-  const R = D.residents;
-  const cnt = X.countBy(R, "status");
-
-  // Summary cards follow the table's filters (e.g. a purok); "all" shows every record.
-  const kpi = (ROWS, f = {}) => { const R = ROWS, cnt = X.countBy(R, "status"); return `${X.scopeNote(f, { purok: "", type: "Type", category: "Category", status: "Status", sex: "Sex" })}
-  <section class="stats">
-    ${X.stat({ l: "All records", v: R.length, i: "users" })}
-    ${X.stat({ l: "Verified", v: cnt["Verified"] || 0, i: "badge-check", tone: "green" })}
-    ${X.stat({ l: "Pending verification", v: cnt["Pending Verification"] || 0, i: "hourglass", tone: "gold" })}
-    ${X.stat({ l: "Inactive / transferred", v: (cnt["Inactive"] || 0) + (cnt["Transferred"] || 0), i: "user-minus", tone: "orange" })}
-    ${X.stat({ l: "Deceased (retained)", v: cnt["Deceased"] || 0, i: "archive", tone: "violet", d: "History is never erased" })}
-  </section>`; };
-  const drawKpi = (rows, f) => { const el = document.getElementById("kpi"); if (!el) return; el.innerHTML = kpi(rows, f); X.paint(); };
-  page.innerHTML = `
-  <div id="kpi"></div>
-  <section class="panel" id="tbl"></section>`;
-
-  const tbl = X.table(document.getElementById("tbl"), {
-    onScope: drawKpi,
-    rows: R,
-    keys: ["id", "first", "last", "middle", "purok", "street", "contact", "household"],
-    ph: "Search by name, resident ID, street or household",
-    tabs: { k: "status", o: ["Verified", "Pending Verification", "Inactive", "Transferred", "Deceased"] },
-    filters: [...X.brgyFilter(), { k: "purok", l: "Purok", o: D.PUROKS }, { k: "sex", l: "Sex", o: ["Male", "Female"] }],
-    sort: "last",
-    cols: [
-      { k: "last", l: "Resident", lead: true, r: (r) => X.person(U.fullName(r), r.id) },
-      ...X.brgyCol(),
-      { k: "age", l: "Age", cls: "r", r: (r) => `<span class="num">${r.age}</span>` },
-      { k: "sex", l: "Sex", hide: 1 },
-      { k: "purok", l: "Purok", r: (r) => `${X.esc(X.shortPurok(r.purok))}<br><small class="muted">${X.esc(r.house + " " + r.street)}</small>` },
-      { k: "household", l: "Household", r: (r) => `<a href="households.html#${r.household}">${r.household}</a><br><small class="muted">${r.relation}</small>` },
-      { k: "voter", l: "Voter", r: (r) => X.badge(r.voter, true) },
-      { k: "status", l: "Status", r: (r) => X.badge(r.status) },
-    ],
-    onRow: profile,
-  });
-
-  function profile(r) {
-    const hh = D.households.find((h) => h.id === r.household);
-    const mates = hh ? hh.members.filter((m) => m !== r.id).map((m) => U.byId[m]) : [];
-    const biz = D.businesses.filter((b) => b.owner === r.id);
-    const farm = D.farmers.find((f) => f.resident === r.id);
-    const docs = D.documents.filter((d) => d.resident === r.id);
-    const kv = (pairs) => `<div class="kv">${pairs.map(([k, v]) => `<div><span class="k">${k}</span><span class="v">${v}</span></div>`).join("")}</div>`;
-    const m = X.modal({
-      title: U.fullName(r), sub: `${r.id} · ${X.esc(r.purok)}, ${X.esc(r.barangay)}`, drawer: true,
-      body: `
-        <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><span class="avatar lg">${X.initials(r.first + " " + r.last)}</span><div style="flex:1"><div style="display:flex;gap:8px;flex-wrap:wrap">${X.badge(r.status)}${r.senior ? '<span class="badge b-gold plain">Senior citizen</span>' : ""}${r.pwd && X.can("sensitive") ? '<span class="badge b-violet plain">PWD</span>' : ""}${r.solo ? '<span class="badge b-red plain">Solo parent</span>' : ""}</div><small class="muted" style="display:block;margin-top:6px">Last updated ${X.fmtDate(r.updated)} by Ronald Cabahug</small></div></div>
-        ${r.status === "Pending Verification" ? `<div class="notice gold">${X.icon("info")}<span>This registration has not been verified yet. Confirm residency through approved procedures before approving.</span></div>` : ""}
-        <div class="form-section"><h3>Personal information</h3>${kv([["Date of birth", X.fmtDate(r.dob)], ["Age", r.age], ["Sex", r.sex], ["Gender identity", X.sens(r.gender)], ["Civil status", r.civil], ["Contact", r.contact || "—"], ["Email", r.email || "—"], ["Nationality", "Filipino"]])}</div>
-        <div class="form-section"><h3>Address & residency</h3>${kv([["Address", X.esc(`${r.house} ${r.street}`)], ["Purok", X.esc(r.purok)], ["Barangay", X.esc(r.barangay)], ["Resident since", X.fmtDate(r.since)], ["Residency", r.status === "Verified" ? "Verified" : "Not yet verified"]])}</div>
-        <div class="form-section"><h3>Household</h3>${hh ? `<p class="muted small"><a href="households.html#${hh.id}">${hh.id}</a> · ${r.relation} · ${hh.type}</p><div class="list" style="border:1px solid var(--line);border-radius:12px">${mates.length ? mates.map((x) => `<div class="list-item" style="padding:10px 14px;align-items:center">${X.person(U.fullName(x), `${x.relation} · ${x.age} yrs`)}</div>`).join("") : '<div class="list-item muted">Lives alone</div>'}</div>` : "—"}</div>
-        <div class="form-section"><h3>Education & livelihood</h3>${kv([["Education", r.education], ["Employment", r.employment], ["Occupation", r.occupation], ["Businesses", biz.length ? biz.map((b) => X.esc(b.name)).join(", ") : "None recorded"], ["Farming", farm ? X.esc(farm.type) : "Not a farmer"]])}</div>
-        <div class="form-section"><h3>Voter information <span class="lock">${X.icon("lock")}separate from residency</span></h3>${kv([["Status", X.badge(r.voter, true)], ["Registered at", X.esc(r.voterLoc)], ["Verified on", X.fmtDate(r.voterVerified)]])}</div>
-        <div class="form-section"><h3>Voluntary & sensitive information <span class="lock">${X.icon("lock")}restricted</span></h3>${kv([["Religion", X.sens(r.religion)], ["Indigenous / tribal affiliation", X.sens(r.ip === "Yes" ? `${r.ip} — ${r.tribe}` : r.ip)], ["PWD classification", X.sens(r.pwd ? r.pwdClass : "Not applicable")]])}</div>
-        <div class="form-section"><h3>Document requests</h3>${docs.length ? `<div class="list" style="border:1px solid var(--line);border-radius:12px">${docs.map((d) => { const last = (d.history || []).slice(-1)[0]; return `<a class="list-item" href="documents.html#${d.id}" style="padding:10px 12px"><span class="body"><b>${X.esc(d.type)}</b><br><small class="muted">${d.id} · requested ${X.fmtDate(d.date)}${last ? ` · ${X.esc(last.status)} ${X.fmtDate(last.at.slice(0, 10))} by ${X.esc(last.by)}` : ""}${d.released ? ` · released ${X.fmtDate(d.released)}` : ""}</small></span>${X.badge(d.status)}</a>`; }).join("")}</div>` : `<p class="muted small">No document requests.</p>`}</div>
-        <div class="form-section"><h3>Record history</h3><div class="timeline">
-          <div class="tl done"><b>Contact number updated</b><small>${X.fmtDate(r.updated)} · Ronald Cabahug</small></div>
-          <div class="tl ${r.status === "Verified" ? "done" : "now"}"><b>${r.status === "Verified" ? "Residency verified" : "Waiting for verification"}</b><small>${r.status === "Verified" ? "Ma. Teresa Abellana" : "Submitted through the online household form"}</small></div>
-          <div class="tl done"><b>Record created</b><small>${X.fmtDate(r.since)}</small></div>
-        </div></div>`,
-      foot: `${X.can("edit") ? `<button class="btn" id="pEdit">${X.icon("pencil")}Edit</button>` : ""}${r.status === "Pending Verification" && X.can("approve") ? `<button class="btn danger" id="pReturn">Return for correction</button><button class="btn primary" id="pApprove">${X.icon("badge-check")}Verify & approve</button>` : `<a class="btn primary" href="documents.html#new-${r.id}">${X.icon("file-plus")}New document request</a>`}`,
+(function(){
+  const {ui:X,data:D,util:U,residentWorkflow:W,workspaceUI:H}=BIMS;
+  const canPrintRecords=()=>X.can('residents')&&X.can('reports');
+  const verificationOf=r=>W.hasVerifiedIdentity(r)?'Verified':(r.status==='Pending Verification'||/^pending/i.test(r.verificationStatus||''))?'Pending verification':'Not recorded';
+  const residencyOf=r=>r.status==='Transferred'?'Former resident':r.residencyType||'Not recorded';
+  const canEdit=X.can('residents')&&X.can('edit');
+  const byName=(a,b)=>String(a.last??'').localeCompare(String(b.last??''))||String(a.first??'').localeCompare(String(b.first??''))||a.id.localeCompare(b.id);
+  const page=X.shell({page:'residents',title:'Resident Records',crumbs:['Resident Management','Resident Records'],actions:'<a class="btn" href="submissions.html">Resident Submissions</a>'+(canEdit?'<button class="btn primary" id="newBtn">Register resident</button>':'')});
+  if(!page)return;
+  const params = new URLSearchParams(location.search);
+  let view = params.get('view') === 'directory' ? 'directory' : 'all';
+  view = ['all','by','directory'].includes(history.state?.residentView) ? history.state.residentView : view;
+  const directoryFilters = {id:params.get('category')||'all',purok:params.get('purok')||'',detail:params.get('detail')||''};
+  const current=()=>D.residents.slice().sort(byName);
+  function render(){
+    const rows=current();
+    const titles = {all:'All Residents',by:'By Purok',directory:'Resident Directory'};
+    const controls = Object.entries(titles).map(([key,label]) =>
+      '<button type="button" data-view="' + key + '" class="btn ' + (view === key ? 'primary' : '') +
+      '" aria-pressed="' + (view === key) + '">' + label + '</button>').join('');
+    page.innerHTML = '<div id="resScope"></div><section class="stats" id="resStats"></section><section class="panel"><div class="panel-h"><div class="workflow-actions" aria-label="Resident record views">' +
+      controls + '</div></div><div id="lists"></div></section>';
+    page.querySelectorAll('[data-view]').forEach(button => {
+      button.onclick = () => {
+        view = button.dataset.view;
+        history.replaceState({...history.state,residentView:view},'');
+        render();
+        page.querySelector('[data-view="' + view + '"]').focus();
+      };
     });
-    m.$("#pApprove")?.addEventListener("click", () => { r.status = "Verified"; m.close(); tbl.render(); X.toast("Resident verified", `${U.fullName(r)} was approved and linked to ${r.household}.`); });
-    m.$("#pReturn")?.addEventListener("click", () => { m.close(); X.toast("Returned for correction", "The resident will be notified by SMS to correct it at the barangay hall.", "warn"); });
-    m.$("#pEdit")?.addEventListener("click", () => { m.close(); form(r); });
-  }
-
-  function form(r) {
-    const v = r || {};
-    const m = X.modal({
-      title: r ? `Edit ${U.fullName(r)}` : "Register a resident", sub: r ? "Changes are saved with your name in the record history." : "Staff-assisted registration. Required fields are marked with *.", size: "lg",
-      body: `<form id="rf" novalidate autocomplete="off" style="display:flex;flex-direction:column;gap:24px">
-        <div class="form-section"><h3>Personal information</h3><div class="grid-form">${X.fields([
-          { n: "first", l: "First name", req: 1, v: v.first }, { n: "middle", l: "Middle name", optional: 1, v: v.middle }, { n: "last", l: "Last name", req: 1, v: v.last }, { n: "suffix", l: "Suffix", t: "select", o: ["Jr.", "Sr.", "II", "III", "IV"], optional: 1, v: v.suffix },
-          { n: "dob", l: "Date of birth", t: "date", req: 1, v: v.dob, hint: "Age is calculated automatically." }, { n: "sex", l: "Sex", t: "select", o: ["Male", "Female"], req: 1, v: v.sex, hint: "Recorded for legitimate administrative purposes." },
-          { n: "civil", l: "Civil status", t: "select", o: ["Single", "Married", "Widowed", "Separated", "Annulled"], req: 1, v: v.civil }, { n: "contact", l: "Mobile number", t: "tel", ph: "09XXXXXXXXX", optional: 1, v: v.contact },
-          { n: "email", l: "Email", t: "email", optional: 1, v: v.email }, { n: "pob", l: "Place of birth", optional: 1 },
-        ])}</div></div>
-        <div class="form-section"><h3>Address</h3><div class="grid-form">${X.fields([
-          ...(X.multi ? [{ n: "barangay", l: "Barangay", t: "select", o: D.BARANGAYS.map((b) => b.name), req: 1, v: v.barangay, span: "all" }] : []),
-          { n: "house", l: "House no.", req: 1, v: v.house }, { n: "street", l: "Street", t: "select", o: D.STREETS, req: 1, v: v.street }, { n: "purok", l: "Purok", t: "select", o: D.PUROKS, req: 1, v: v.purok }, { n: "since", l: "Resident since", t: "date", v: v.since, optional: 1 },
-          { n: "household", l: "Link to household", t: "select", o: ["Create new household", ...D.households.map((h) => `${h.id} — ${h.headName}`)], v: v.household ? `${v.household} — ${D.households.find((h) => h.id === v.household)?.headName}` : "", span: 2 }, { n: "relation", l: "Relationship to head", t: "select", o: ["Head", "Spouse", "Child", "Parent", "Sibling", "Relative", "Other"], v: v.relation },
-        ])}</div></div>
-        <div class="form-section"><h3>Education & employment</h3><div class="grid-form">${X.fields([
-          { n: "education", l: "Highest educational attainment", t: "select", o: ["Elementary Level", "Elementary Graduate", "Junior High School Level", "Junior High School Graduate", "Senior High School Level", "Senior High School Graduate", "College Level", "College Graduate", "Vocational / Technical", "Postgraduate", "Other"], v: v.education },
-          { n: "employment", l: "Employment status", t: "select", o: ["Employed", "Self-Employed", "Unemployed", "Student", "Retired", "Other"], v: v.employment }, { n: "occupation", l: "Occupation", optional: 1, v: v.occupation },
-        ])}</div></div>
-        <div class="form-section"><h3>Special population</h3><div class="grid-form">${X.fields([{ n: "senior", l: "Senior citizen", t: "check", v: v.senior }, { n: "pwd", l: "Person with disability (PWD)", t: "check", v: v.pwd }, { n: "solo", l: "Solo parent", t: "check", v: v.solo }])}</div></div>
-        <div class="form-section"><h3>Voter registration <span class="lock">${X.icon("lock")}recorded separately</span></h3><div class="grid-form">${X.fields([
-          { n: "voter", l: "Registered voter?", t: "chips", o: ["Registered", "Not Registered", "Unverified"], v: v.voter || "Unverified", hint: "Don't assume registration from age or residency." },
-          { n: "voterLoc", l: "Registration location", t: "select", o: ["This barangay", "Another barangay in Panabo City", "Another city or municipality", "Another province", "Unknown / Unverified"], v: v.voterLoc },
-        ])}</div></div>
-        <div class="form-section"><h3>Voluntary information <span class="lock">${X.icon("lock")}optional · confidential</span></h3>
-          <div class="notice">${X.icon("shield")}<span>Residents never have to answer these. They cannot affect access to services, documents or assistance.</span></div>
-          <div class="grid-form">${X.fields([
-            { n: "gender", l: "Gender identity", t: "select", o: ["Man", "Woman", "Transgender Man", "Transgender Woman", "Non-binary", "Other (self-describe)", "Prefer not to say"], v: v.gender, sens: 1, optional: 1 },
-            { n: "religion", l: "Religion", t: "select", o: ["Roman Catholic", "Christian", "Islam", "Iglesia ni Cristo", "Indigenous / Traditional Beliefs", "Other", "Prefer not to say"], v: v.religion, sens: 1, optional: 1 },
-            { n: "ip", l: "Indigenous / tribal affiliation", t: "select", o: ["Yes", "No", "Prefer not to say"], v: v.ip, sens: 1, optional: 1 },
-            { n: "tribe", l: "Tribe / indigenous group", t: "select", o: [...D.TRIBES, "Other"], v: v.tribe, sens: 1, optional: 1 },
-          ])}</div></div>
-        <div id="dupWarn"></div>
-      </form>`,
-      foot: `<button class="btn" data-close>Cancel</button>${r ? "" : `<button class="btn" id="saveDraft">${X.icon("save")}Save draft</button>`}<button class="btn primary" id="saveR">${X.icon("check")}${r ? "Save changes" : "Submit for verification"}</button>`,
-    });
-    const f = m.$("#rf");
-    const dupCheck = () => {
-      const d = X.formData(f);
-      const hit = !r && d.first && d.last && R.find((x) => x.first.toLowerCase() === d.first.trim().toLowerCase() && x.last.toLowerCase() === d.last.trim().toLowerCase());
-      m.$("#dupWarn").innerHTML = hit ? `<div class="notice red">${X.icon("copy")}<span><b>Possible duplicate:</b> ${X.esc(U.fullName(hit))} (${hit.id}), born ${X.fmtDate(hit.dob)}, ${X.esc(X.shortPurok(hit.purok))}. Check before creating a new record.</span></div>` : "";
-      X.paint();
-    };
-    f.addEventListener("change", dupCheck);
-    m.$("#saveDraft")?.addEventListener("click", () => { m.close(); X.toast("Draft saved", "You can finish this registration later."); });
-    m.$("#saveR").onclick = () => {
-      if (!X.validate(f)) { X.toast("Check the highlighted fields", "Some required information is missing.", "err"); return; }
-      const d = X.formData(f);
-      if (r) { Object.assign(r, { first: d.first, last: d.last, middle: d.middle, contact: d.contact, civil: d.civil, purok: d.purok, street: d.street, house: d.house, updated: U.iso(U.today) }); X.toast("Changes saved", "The previous values were kept in the record history."); }
-      else {
-        const dob = new Date(d.dob); const age = Math.floor((U.today - dob) / 31557600000);
-        const nb = X.multi ? d.barangay : X.scope; const code = D.CODE[nb] || "SD"; const nr = { id: `RES-${code}-${U.pad(R.filter((x) => x.barangay === nb).length + 1)}`, barangay: nb, first: d.first, middle: d.middle, last: d.last, suffix: d.suffix, dob: d.dob, age, sex: d.sex, gender: d.gender || "Prefer not to say", civil: d.civil, purok: d.purok, street: d.street, house: d.house, household: (d.household || "").split(" — ")[0].startsWith("HH") ? d.household.split(" — ")[0] : `HH-${code}-${U.pad(D.households.filter((x) => x.barangay === nb).length + 1)}`, relation: d.relation || "Head", contact: d.contact, email: d.email, education: d.education || "—", employment: d.employment || "—", occupation: d.occupation || "—", senior: d.senior, pwd: d.pwd, solo: d.solo, religion: d.religion, ip: d.ip || "Prefer not to say", tribe: d.tribe, status: "Pending Verification", voter: d.voter || "Unverified", voterLoc: d.voterLoc || "Unknown / Unverified", since: d.since || U.iso(U.today), updated: U.iso(U.today) };
-        R.unshift(nr); U.byId[nr.id] = nr;
-        X.toast("Registration submitted", `${nr.id} is now pending verification.`);
+    const lists = page.querySelector('#lists');
+    drawStats(rows,[]);
+    if (view === 'directory') {
+      BIMS.renderResidentDirectory(lists, directoryFilters, profile);
+      return;
+    }
+    function table(root,items,filter){
+      root.className='workflow-list';
+      const active=new Set(W.verifiedResidents(items).map(row=>row.id));
+      const listing=X.table(root,{rows:items,onScope:filter?drawStats:null,puroks:filter?D.PUROKS:[],dateRange:{k:"since",label:"Resident since"},tools:canPrintRecords()?H.listingButtons():"",returnState:filter?"residents":null,summaryFilters:filter,emptyTitle:'No resident records',searchDelay:100,sortLabel:'Sort residents',sortChoices:[['last',1,'Name A to Z'],['last',-1,'Name Z to A'],['purok',1,'Purok A to Z'],['age',-1,'Age, oldest first'],['status',1,'Status A to Z']],keys:['id','first','middle','last','purok',...(X.can('households')?['household']:[])],ph:'Search name, ID or household',filters:[...(filter?[{k:'purok',l:'Purok',o:D.PUROKS}]:[]),{k:'status',l:'Status',o:['Verified','Pending Verification','Inactive','Transferred','Inactive / transferred','Deceased'],test:(row,value)=>value==='Inactive / transferred'?['Inactive','Transferred'].includes(row.status):row.status===value},
+        {k:'scope',l:'Resident scope',o:['Current verified','Linked to household','Unlinked from household'],test:(row,value)=>value==='Current verified'?active.has(row.id):Boolean(row.household)===(value==='Linked to household')},
+        {k:'verification',l:'Verification status',o:['Verified','Pending verification','Not recorded'],test:(r,value)=>verificationOf(r)===value},
+        {k:'residency',l:'Residency type',o:[...new Set(items.map(residencyOf))].sort(),test:(r,value)=>residencyOf(r)===value},
+        ...(X.can('sensitive')?[{k:'sex',l:'Sex',o:['Male','Female','Intersex','Prefer not to disclose']}]:[])],sort:'last',cols:[
+        {k:'last',l:'Resident',lead:true,r:r=>X.person(U.fullName(r),r.id)},{k:'purok',l:'Purok'},{k:'age',l:'Age',r:r=>H.value(Number.isFinite(r.age)?r.age:'')},{k:'household',l:'Household',r:r=>r.household&&X.can('households')?'<a href="households.html#'+encodeURIComponent(r.household)+'">'+H.value(r.household)+'</a>':H.value(r.household)},{k:'status',l:'Status',r:r=>X.badge(r.status)},
+        {k:'profile',l:'Profile',sort:false,r:r=>'<button type="button" class="btn sm" data-profile="'+X.esc(r.id)+'">View profile</button>'}
+      ],onRow:profile});
+      H.bindListing(root,listing,{title:'Resident Records listing',filename:'bims-resident-records',allowed:canPrintRecords,sensitiveFilters:['sex'],
+        metadata:filter?[]:[['Purok group',items[0]?.purok||'Not recorded']],
+        columns:['Resident ID','Resident','Purok','Record status','Verification status','Residency type','Resident since'],
+        row:r=>[r.id,U.fullName(r),r.purok,r.status,verificationOf(r),residencyOf(r),r.since]});
+      root.addEventListener('click',event=>{
+        const button=event.target.closest('[data-profile]');
+        if(!button)return;
+        const record=items.find(row=>row.id===button.dataset.profile);
+        if(record)profile(record);
+      });
+    }
+    if(view==='by'){
+      const groups=new Map(D.PUROKS.map(purok=>[purok,[]]));
+      for(const row of rows){
+        const label=groups.has(row.purok)?row.purok:'Purok not recorded';
+        if(!groups.has(label))groups.set(label,[]);
+        groups.get(label).push(row);
       }
-      m.close(); tbl.render();
-    };
+      for(const [label,items] of groups){
+        const group=document.createElement('details');
+        group.className='panel-b';
+        group.innerHTML='<summary><b>'+H.value(label)+'</b> '+X.num(items.length)+' residents</summary><div></div>';
+        group.addEventListener('toggle',()=>{if(group.open&&!group.lastElementChild.hasChildNodes())table(group.lastElementChild,items,false);});
+        lists.append(group);
+      }
+    }else table(lists,rows,true);
+    X.paint();
   }
+  // Summary cards follow the purok filter of the main list (single purok or several).
+  function drawStats(rows,puroks){
+    const box=page.querySelector('#resStats');if(!box)return;
+    const purok=puroks.length===1?puroks[0]:'';
+    box.innerHTML=[
+      ['All records', rows.length,{},'users'],
+      ['Verified', rows.filter(r => r.status === 'Verified').length,{status:'Verified'},'badge-check','green'],
+      ['Pending verification', rows.filter(r => r.status === 'Pending Verification').length,{status:'Pending Verification'},'hourglass','gold'],
+      ['Inactive / transferred', rows.filter(r => ['Inactive','Transferred'].includes(r.status)).length,{status:'Inactive / transferred'},'user-minus','orange'],
+      ['Deceased (retained)', rows.filter(r => r.status === 'Deceased').length,{status:'Deceased'},'archive','red']
+    ].map(([l,v,query,i,tone]) => X.stat({l,v,i,tone,link:{page:'residents',query:{...query,purok},fragment:'lists'}})).join('');
+    page.querySelector('#resScope').innerHTML=X.scopeNote(puroks);
+    X.paint();
+  }
+  let activeProfile;
+  function profile(r){
+    activeProfile?.close();
+    const state=W.read(),ids=[r.id,...(r.legacyIds||[])],hh=D.households.find(h=>h.id===r.household);
+    const families=Object.values(state.families).filter(f=>f.members.some(m=>ids.includes(m.resident)));
+    const currentOcc=state.occupancies.filter(o=>Boolean(r.household&&o.household===r.household)||state.membershipHistory.some(m=>ids.includes(m.resident)&&m.from===o.household&&(!o.start||o.start<=m.date)));
+    const requests=state.requests.filter(i=>ids.includes(i.residentId));
 
-  document.getElementById("newBtn")?.addEventListener("click", () => form());
-  document.getElementById("exportBtn").onclick = () => X.toast("Export prepared", "In the live system this downloads a CSV of the filtered list (access is logged).");
-  const h = decodeURIComponent(location.hash.slice(1));
-  if (h === "new" && X.can("edit")) form();
-  else if (U.byId[h]) profile(U.byId[h]);
+    const visits=new Map(state.visits.map(visit=>[visit.id,visit]));
+    const census=requests.filter(q=>q.source.channel==='Census');
+    const original=requests.filter(q=>q.source.channel!=='Census');
+    const canViewCensus=X.can('census');
+    const cycleYears=new Map(W.censusCycles(state).map(row=>[row.id,row.year]));
+    const censusHistory=canViewCensus?state.censusLedger.filter(event=>ids.includes(event.residentId)):[];
+    const verification=r.verificationStatus||({Verified:'Verified','Pending Verification':'Pending verification'}[r.status]||'Not recorded');
+    const residency=r.status==='Transferred'?'Former resident':r.residencyType||'Not recorded';
+    const life=r.status==='Deceased'?'Deceased':'No death recorded';
+    const currentOccupancy=state.occupancies.find(o=>r.household&&o.household===r.household&&!o.end);
+    const complete=W.validDate(r.dob)&&r.first&&r.last&&D.PUROKS.includes(r.purok);
+    const profileStatuses=H.kv([['Identity verification',verification],['Residency',residency],['Life status',life],...(r.deathDate?[['Date of death',r.deathDate]]:[]),
+      ...(canViewCensus?[['Census inclusion history',censusHistory.length?'Authorized decisions on file':'No explicit inclusion recorded']]:[]),
+      ['Basic identity and address',complete?'Recorded':'Incomplete'],
+      ['Occupancy',currentOccupancy?'Current · '+currentOccupancy.tenure:currentOcc.length?'Former occupancy on file':'No linked occupancy']]);
+    const support=W.profileDocuments(r.id,state);
+    const photos=[...new Map(requests.filter(row=>row.status==='Approved').map(row=>({requestId:row.id,photo:W.housePhotoForSubmission(row.id,state)}))
+      .filter(entry=>entry.photo).map(entry=>[entry.photo.id,entry])).values()];
+    const linkedDocs=X.can('documents')?D.documents.filter(d=>ids.includes(d.resident)):[];
+    const documentHistory=new Map(linkedDocs.map(doc=>[doc.id,[]]));
+    for(const event of state.audit){
+      if(event.action?.startsWith('Document '))documentHistory.get(event.record)?.push(event);
+    }
+    const deathReport=X.can('life-events')&&canEdit&&W.hasVerifiedIdentity(r)&&r.status!=='Deceased'
+      ? '<a class="btn" href="life-events.html?event=Death&amp;resident='+encodeURIComponent(r.id)+'">Record death report</a>' : '';
+    const linkedEvents=X.can('life-events')?D.lifeEvents.filter(d=>ids.includes(d.resident)):[];
+    const farm=W.isFarmer(r)?D.farmers.filter(f=>ids.includes(f.resident)):[];
+    const businesses=X.can('businesses')?D.businesses.filter(b=>ids.includes(b.owner)):[];
+    const canReviewBusiness=X.can('businesses')&&X.can('edit')&&r.status==='Verified'&&r.businessOwner==='Yes';
+    const reviewBusiness=canReviewBusiness?'<a class="btn" href="businesses.html?declaration='+encodeURIComponent(r.id)+'">Review declared business</a>':'';
+    const livelihoodGroups=W.staffGroups.filter(([title])=>title==='Education & livelihood');
+    const link=(p,id,l)=>X.can(p)?'<a href="'+H.safeHref(p,id)+'">'+H.value(l)+'</a>':H.value(l);
+    const list=(items,fn)=>items.length?'<div class="list">'+items.map(item=>'<div class="list-item"><span class="body">'+fn(item)+'</span></div>').join('')+'</div>':'<p class="muted">No linked records.</p>';
+    const documentDetails=d=>link('documents',d.id,d.type)+H.kv([['Current status',d.status],['Requested',d.date],['Issued',d.issued],['Released',d.released]])+
+      (documentHistory.get(d.id).length?'<details><summary>Request status history</summary>'+list(documentHistory.get(d.id),event=>H.value(event.action.slice(9)+' '+event.t))+'</details>':'');
+    const reqDetails=q=>'<details class="workflow-member"><summary>'+H.value(q.type+' · '+q.submitted+' · '+q.id)+'</summary>'+H.kv([['Source',q.source.collection||q.source.channel],['Group reference',q.group],['Source reference',q.source.reference],['Source record ID',q.source.sourceRecord],...W.migrationReferences.map(f=>[f.l,q.source.relatedReferences?.[f.n]]),['Requested change',q.requestedChange],['Reviewed by',q.reviewer],['Review remarks',W.canViewDecisionNotes(q,state)?q.reason:undefined],['Merged with submission',q.mergedWith],['ID at approval',q.reviewedResidentId],['Earlier returned source',q.corrects],['Corrected source',q.resubmittedAs]])+(W.canViewDecisionNotes(q,state)&&q.verificationHistory?.length?H.section('Submission verification',H.verificationHistory(q.verificationHistory)):'')+H.details(W.staffHistoryGroups.map(([n,fs])=>[n,fs.filter(f=>Object.hasOwn(q.values,f.n))]).filter(g=>g[1].length),q.values)+(visits.has(q.source.visit)?H.details([['Submitted household address',W.registrationAddressFields(q.type)],...W.onlineHousingGroups],{...visits.get(q.source.visit).address,...visits.get(q.source.visit).housing}):'')+'</details>';
+    const memberButton=(kind,id)=>canPrintRecords()&&X.can(kind==='household'?'households':'families')?
+      '<button type="button" class="btn sm" data-member-list="'+kind+'" data-group-id="'+X.esc(id)+'">Printable '+kind+' members</button>':'';
+    const tabs={
+      'Overview':()=>X.badge(r.status)+profileStatuses+H.kv([['Resident ID',r.id],['Age',W.seniorAgeStatus(r.dob)?W.age(r.dob):''],['Senior citizen (age-based, today)',W.seniorAgeStatus(r.dob)],['Last updated',r.updated],['Updated by',r.updatedBy],['Legacy IDs',(r.legacyIds||[]).join(', ')]])+H.details(W.staffGroups,W.fromRecord(r)),
+      'Household & family':()=>H.section('Household',hh?link('households',hh.id,hh.id+' · '+hh.headName)+H.kv([['Purok',hh.purok],['Number of members',hh.members.length],['Relationship',r.relation]])+list(hh.members.filter(id=>id!==r.id).map(id=>U.byId[id]).filter(Boolean),m=>H.residentLink(m)+' · '+H.value(m.relation))+memberButton('household',hh.id):'<p class="muted">No verified household link.</p>')+H.section('Families',list(families,f=>link('families',f.id,f.name)+' · '+H.value(f.members.find(m=>ids.includes(m.resident))?.relation)+memberButton('family',f.id)))+H.section('Household membership history',list(state.membershipHistory.filter(m=>ids.includes(m.resident)),m=>H.kv([['Previous household',m.from],['New household',m.to],['Effective date',m.date],['Reason',m.reason]])))+H.section('Dwelling & occupancy history',list(currentOcc,o=>link('properties',o.dwelling,o.dwelling)+' · '+H.value(o.tenure+' · '+o.start+' – '+(o.end||'Present'))))+H.section('Recorded address',H.details([W.publicGroups[1]],r)),
+      ...(canViewCensus?{'Census history':()=>H.section('Eligibility and revisions',list(censusHistory,event=>H.kv([['Census cycle',cycleYears.get(event.cycleId)],['Decision',event.action],['Recorded',event.at],['Source',event.requestId]])))+H.section('Historical sources',list(census,q=>{const visit=visits.get(q.source.visit);return '<details class="workflow-member"><summary>Census '+H.value(q.source.year)+' · '+H.value(visit?.date||q.submitted)+' · '+H.value(q.type)+'</summary>'+H.kv([['Source',q.source.collection||'Staff census'],['Request type',q.type],['Submission reference',q.id],['Review reason',W.canViewDecisionNotes(q,state)?q.reason:undefined],['Census reference',q.source.visit],['Household at census',visit?.household],['Dwelling at census',visit?.dwelling],['Age at census',visit&&W.seniorAgeStatus(q.values.dob,visit.date)?W.age(q.values.dob,visit.date):''],['Source reference',q.source.reference]])+H.details(W.isPublicRegistration(q)?[...W.onlinePersonGroups,['Address & household',W.onlineAddressFields]]:[['Resident census answers',W.censusPersonFields],W.publicGroups[1]],q.values)+(visit?H.details(W.isPublicRegistration(q)?W.onlineHousingGroups:W.housingGroups,visit.housing):'')+'</details>';}))}:{}),
+      'Submissions & migration':()=>original.length?original.map(reqDetails).join(''):'<p class="muted">No linked submissions or migrated source records.</p>',
+      'Livelihood':()=>H.details(livelihoodGroups,W.fromRecord(r))+reviewBusiness+
+        (farm.length?H.section('Recorded farming details',list(farm,f=>H.kv([['Farming type',f.type],['Products',f.products],['Arrangement',f.arrangement],['Area',f.area],['Location',f.location]]))):'')+
+        (X.can('businesses')?H.section('Linked businesses',list(businesses,b=>link('businesses',b.id,b.name)+' · '+H.value(b.purok+' · '+b.status))):''),
+      ...(W.canViewDocuments()?{'Documents':()=>H.section('Supporting documents',list(support,item=>
+        H.kv([['Submission reference',item.requestId],['Submission status',item.submissionStatus],
+          ['Resident linkage',item.submissionStatus==='Approved'?'Approved source':'Update awaiting a resident decision']])+
+        H.documentMetadata(item.document)+'<a class="btn sm" href="submissions.html#'+encodeURIComponent(item.requestId)+'">Open supporting submission</a>'))+(photos.length?H.section('Household photo samples',list(photos,entry=>
+        '<a class="btn sm" href="submissions.html#'+encodeURIComponent(entry.requestId)+'">Open authorized source photo</a>')):'')}:{}),
+      ...((X.can('documents')||X.can('life-events'))?{'Services & life events':()=>(X.can('documents')?H.section('Document requests',list(linkedDocs,documentDetails)):'')+(X.can('life-events')?H.section('Life events',deathReport+list(linkedEvents,e=>link('life-events',e.id,e.type)+' · '+H.value([e.status,e.date].filter(Boolean).join(' \u00b7 ')))):'')}:{}),
+      'Record history':()=>(X.can('review-resident')&&X.can('sensitive')&&r.verificationHistory?.length?H.section('Resident verification',H.verificationHistory(r.verificationHistory)):'')+H.section('Change history',list(state.audit.filter(a=>ids.includes(a.residentId)||ids.some(id=>String(a.record??'').includes(id))),a=>H.value(a.action+' · '+a.user+' · '+a.t)+'<br><small>'+H.value(W.canViewReviewAudit(a)?a.reason:undefined)+'</small>'+(W.canViewReviewAudit(a)&&a.before&&a.after?H.kv(W.staffFields.filter(W.canField).filter(f=>a.before[f.n]!==a.after[f.n]).map(f=>[f.l,String(a.before[f.n]??'—')+' → '+String(a.after[f.n]??'—')])):'')))+H.section('Archived identity references',list((r.legacyIds||[]).map(id=>state.records[id]).filter(Boolean),a=>'<details><summary>'+H.value(a.id+' · '+U.fullName(a))+'</summary>'+H.details(W.staffGroups,W.fromRecord(a))+'</details>'))
+    };
+    const m=X.modal({title:U.fullName(r),sub:H.value(r.id+' · '+r.purok),size:'lg',body:'<div class="tabs" id="profileTabs" role="group" aria-label="Resident profile sections">'+Object.keys(tabs).map((t,i)=>'<button type="button" data-tab="'+t+'" class="'+(!i?'on':'')+'" aria-pressed="'+String(!i)+'">'+t+'</button>').join('')+'</div><div id="profileBody" class="workflow-stack">'+tabs.Overview()+'</div>',foot:'<button class="btn" data-close>Back to Records</button><button type="button" class="btn" data-profile-print>View printable record</button>'+(canEdit?'<button class="btn" id="edit">Edit resident</button>':'')+(r.status==='Verified'&&X.can('documents')?'<a class="btn primary" href="documents.html#new-'+encodeURIComponent(r.id)+'">New document request</a>':'')+(r.status==='Pending Verification'&&X.can('review-resident')&&canEdit?'<button class="btn primary" id="verify">Verify resident</button>':'')});
+    activeProfile=m;
+
+    m.$('#profileBody').addEventListener('click',event=>{
+      const control=event.target.closest('[data-member-list]');
+      if(!control)return;
+      const kind=control.dataset.memberList;
+      const permission=kind==='household'?'households':'families';
+      const allowed=()=>canPrintRecords()&&X.can(permission);
+      if(!allowed())return;
+      const id=control.dataset.groupId;
+      const group=kind==='household'?D.households.find(item=>item.id===id):W.read().families[id];
+      if(!group)return;
+      const members=new Map();
+      for(const member of group.members||[]){
+        const resident=U.byId[kind==='household'?member:member.resident];
+        if(resident)members.set(resident.id,{...resident,name:U.fullName(resident),relationship:kind==='household'?resident.relation:member.relation});
+      }
+      const title=kind==='household'?'Household members':'Family members';
+      const roster=X.modal({title,body:'<div id="memberListing"></div>'});
+      const heading=roster.$('.modal-h h2');
+      heading.id='member-list-title';
+      roster.$('[role=dialog]').setAttribute('aria-labelledby',heading.id);
+      const root=roster.$('#memberListing');
+      const cols=[{k:'id',l:'Resident ID'},{k:'name',l:'Resident'},{k:'purok',l:'Purok'},{k:'relationship',l:'Relationship'},{k:'status',l:'Status'}];
+      const table=X.table(root,{rows:[...members.values()],sort:'name',keys:['id','name','purok','relationship'],cols,tools:H.listingButtons()});
+      H.bindListing(root,table,{title,filename:'bims-'+kind+'-members',allowed,
+        metadata:[['Group reference',id]],columns:cols.map(column=>column.l),row:item=>cols.map(column=>item[column.k])});
+    });
+
+
+    m.$('[data-profile-print]')?.addEventListener('click',()=>{
+      const allowed=()=>X.can('residents');
+      const current=U.byId[r.id];
+      if(!current||current.status==='Archived')return;
+      H.openPrintable({title:'Resident information sheet',filename:'bims-resident-'+current.id,
+        metadata:[['Resident ID',current.id],['Record status',current.status],['Last updated',current.updated]],
+        sections:[{title:'Personal information',fields:[['Name',U.fullName(current)],['Civil status',current.civil],
+          ['Age',W.seniorAgeStatus(current.dob)?W.age(current.dob):'']]},
+          {title:'Resident address and household',fields:[['Purok',current.purok],['Street or sitio',current.street],
+            ['Residency type',current.residencyType],['Resident since',current.since],
+            ...(X.can('households')?[['Household ID',current.household],['Relationship',current.relation]]:[])]}],
+        note:'Authorized resident record summary. Supporting documents and restricted fields are excluded.'},allowed);
+    });
+
+    m.$('#profileTabs').onclick=e=>{const b=e.target.closest('[data-tab]');if(!b)return;m.$$('#profileTabs button').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',String(x===b));});m.$('#profileBody').innerHTML=tabs[b.dataset.tab]();X.paint();};
+    m.$('#edit')?.addEventListener('click',()=>{m.close();form(r);});
+    m.$('#verify')?.addEventListener('click',()=>{
+      m.close();
+      const proof=X.modal({title:'Verify existing resident',size:'lg',body:'<p class="muted">Record identity and residency evidence and check possible duplicates.</p>'+H.verificationForm()+
+        H.fields([{n:'reason',l:'Review reason',t:'textarea'},{n:'confirmed',l:'Confirm this review decision',t:'check'}])+
+        '<p class="workflow-issue" data-issue role="alert"></p>',foot:'<button class="btn" data-close>Cancel</button><button class="btn primary" id="verifyRecord">Save verification</button>'});
+      proof.el.addEventListener('click',event=>{const button=event.target.closest('[data-check-status]');if(button)H.selectVerification(button);});
+      proof.$('#verifyRecord').onclick=()=>{try{
+        const data=X.formData(proof.el);
+        W.verifyResident(r.id,H.verificationValues(data),data.reason,data.confirmed);
+        W.applyRecords();proof.close();render();
+      }catch(error){H.issue(proof.el,error);}};
+    });
+  }
+  function form(r){
+    const v=r?W.fromRecord(r):{};
+    const groups=r?W.residentEditGroups(r):W.staffIntakeGroups;
+    const fields=groups.flatMap(([,items])=>items);
+    const m=X.modal({title:r?'Edit resident':'Staff resident registration',sub:r?'Record '+r.id+'. Verified identity and linked addresses use their dedicated review workflows.':'New staff entries go through review.',size:'lg',body:'<div class="workflow-stack">'+H.form(groups,v)+(r?H.fields([{n:'changeReason',l:'Reason for correction',req:1,t:'textarea'}]):'')+'<div id="possible"></div><p class="workflow-issue" data-issue role="alert"></p></div>',foot:'<button class="btn" data-close>Cancel</button><button class="btn primary" id="save">'+(r?'Save changes':'Submit for review')+'</button>'});
+    H.conditional(m.el,fields);
+    if(!r){
+      const dob=m.$('[name=dob]'),classification=m.$('[name=seniorAgeStatus]');
+      const refresh=()=>{if(classification)classification.value=W.seniorAgeStatus(dob.value);};
+      dob?.addEventListener('input',refresh);dob?.addEventListener('change',refresh);
+    }
+    const warn=()=>{const v=H.extract(m.el),matches=W.matches(v,D.residents).filter(x=>x.id!==r?.id),pending=W.pendingMatches(v);m.$('#possible').innerHTML=matches.length||pending.length?'<div class="notice gold"><div><strong>Possible duplicate detected</strong><p>'+matches.length+' matching official records · '+pending.length+' matching pending submissions. '+(r?'Review matches before saving.':'This entry can be submitted for comparison in Resident Submissions.')+'</p></div></div>':'';};
+    if(!r){m.el.addEventListener('input',warn);warn();}
+    m.$('#save').onclick=()=>{try{
+      const data=H.extract(m.el);
+      if(!r){W.submitStaff(data);X.toast('Entry queued','Review in Resident Submissions.');}
+      else{
+        if(!data.changeReason)throw Error('Enter a correction reason.');
+        W.saveResident({id:r.id,...data},data.changeReason);X.toast('Resident details saved');
+      }m.close();render();
+    }catch(err){H.issue(m.el,err);}};
+  }
+  document.querySelector('#newBtn')?.addEventListener('click',()=>form());
+  render();
+  function openReference(){
+    let reference;
+    try{reference=decodeURIComponent(location.hash.slice(1));}catch{return;}
+    const id=W.read().aliases[reference]||reference;
+    if(reference==='new'&&canEdit)form();
+    else if(U.byId[id]&&U.byId[id].status!=='Archived')profile(U.byId[id]);
+  }
+  window.addEventListener('hashchange',openReference);
+  openReference();
 })();
+

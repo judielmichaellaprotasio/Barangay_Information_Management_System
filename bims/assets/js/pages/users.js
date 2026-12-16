@@ -1,60 +1,38 @@
-/* User & Access Management — Module 16 */
-(function () {
-  const { ui: X, data: D } = BIMS;
-  const page = X.shell({ page: "users", title: "Users & roles", crumbs: ["Administration", "Users & roles"], sub: "Role-based access control: each account only gets the functions its responsibilities require.", actions: `<button class="btn primary" id="newBtn">${X.icon("user-plus")}Create account</button>` });
-  if (!page) return;
-  const Us = D.users;
-  const PERMS = [
-    ["View dashboard", "dashboard"], ["Resident records", "residents"], ["Voter information", "voters"], ["Households & properties", "households"], ["Businesses & farmers", "businesses"],
-    ["Special population (restricted)", "special"], ["Census", "census"], ["Life events", "life-events"], ["Document requests", "documents"], ["Incidents & blotter", "blotter"],
-    ["Reports", "reports"], ["Sensitive fields", "sensitive"], ["Approve & verify", "approve"], ["Manage users", "users"], ["Audit & security", "audit"], ["System & backups", "system"],
+(function(){
+  const {ui:X,data:D,residentWorkflow:W,workspaceUI:H}=BIMS;
+  const page=X.shell({page:'users',title:'Users & Permissions',crumbs:['Administration','Users & Permissions'],actions:'<button class="btn primary" id="new">Add staff account</button>'});
+  if(!page)return;
+  const groups=[
+    ['Page access',['dashboard','residents','duplicates','life-events','households','families','properties','puroks','businesses','census','documents','reports','migration','users','audit','system']],
+    ['Record actions',['edit','review-resident','approve']],
+    ['Supporting documents',['view-supporting-documents','verify-supporting-documents','download-supporting-documents']],
+    ['Restricted information',['sensitive','health']],
+    ['Census entry and review',['census-add','census-edit','census-review','census-report']],
+    ['Census cycle controls',['census-manage','census-control-public','census-control-internal','census-finalize','census-reopen','census-correct','census-audit']]
   ];
-  const roleKeys = ["admin", "secretary", "staff", "official"];
-
-  page.innerHTML = `
-  <section class="stats">
-    ${X.stat({ l: "Active accounts", v: Us.filter((u) => u.status === "Active").length, i: "user-check", tone: "green" })}
-    ${X.stat({ l: "Privileged with MFA", v: `${Us.filter((u) => ["Administrator", "Secretary"].includes(u.role) && u.mfa).length}/${Us.filter((u) => ["Administrator", "Secretary"].includes(u.role)).length}`, i: "smartphone", d: "Required for privileged roles" })}
-    ${X.stat({ l: "Locked", v: Us.filter((u) => u.status === "Locked").length, i: "lock", tone: "red", d: "After failed sign-in attempts" })}
-    ${X.stat({ l: "Deactivated", v: Us.filter((u) => u.status === "Deactivated").length, i: "user-x", tone: "violet" })}
-  </section>
-  <section class="panel" id="tbl"></section>
-  <section class="panel">
-    <div class="panel-h"><div><h2>Permission matrix</h2><p>Only barangay personnel have accounts. Residents use the public request, household and tracking forms without signing in.</p></div><button class="btn sm" id="saveP">Save permissions</button></div>
-    <div class="table-wrap"><table class="t matrix"><thead><tr><th>Permission</th>${roleKeys.map((k) => `<th>${X.ROLES[k].label}</th>`).join("")}</tr></thead><tbody>
-      ${PERMS.map(([l, p]) => `<tr><td>${l}</td>${roleKeys.map((k) => `<td><input type="checkbox" aria-label="${l} for ${X.ROLES[k].label}" ${X.ROLES[k].perms.includes(p) ? "checked" : ""} ${k === "admin" ? "disabled" : ""}></td>`).join("")}</tr>`).join("")}
-    </tbody></table></div>
-  </section>`;
-
-  const tbl = X.table(document.getElementById("tbl"), {
-    rows: Us, keys: ["name", "email", "role"], ph: "Search name or email",
-    tabs: { k: "role", o: ["Administrator", "Secretary", "Staff", "Official"] },
-    filters: X.multi ? [{ k: "barangay", l: "Barangay", o: ["All barangays", ...D.BARANGAYS.map((b) => b.name)] }] : [],
-    cols: [
-      { k: "name", l: "User", lead: true, r: (u) => X.person(u.name, u.email) },
-      ...(X.multi ? [{ k: "barangay", l: "Barangay", r: (u) => (u.barangay === "All barangays" ? `<span class="badge b-violet plain">All barangays</span>` : `<span class="badge b-blue plain">${X.esc(u.barangay.replace(" (Poblacion)", ""))}</span>`) }] : []),
-      { k: "role", l: "Role", r: (u) => `<span class="badge ${u.role === "Administrator" ? "b-red" : u.role === "Secretary" ? "b-blue" : u.role === "Official" ? "b-gold" : "b-grey"} plain">${u.role}</span>` },
-      { k: "mfa", l: "MFA", r: (u) => (u.mfa ? `<span class="badge b-green plain">On</span>` : `<span class="badge b-grey plain">Off</span>`) },
-      { k: "last", l: "Last sign-in", hide: 1, r: (u) => `<span class="mono">${u.last}</span>` },
-      { k: "status", l: "Status", r: (u) => X.badge(u.status) },
-    ],
-    onRow: edit,
-  });
-
-  function edit(u) {
-    const m = X.modal({ title: u ? u.name : "Create account", sub: u ? u.email : "A temporary password is emailed; the user must change it on first sign-in.",
-      body: `<div class="grid-form">${X.fields([{ n: "name", l: "Full name", req: 1, v: u?.name, span: 2 }, { n: "email", l: "Email", t: "email", req: 1, v: u?.email, span: 2 }, { n: "role", l: "Role", t: "select", o: ["Administrator", "Secretary", "Staff", "Official"], req: 1, v: u?.role }, { n: "status", l: "Account status", t: "select", o: ["Active", "Locked", "Deactivated"], v: u?.status || "Active" }, { n: "mfa", l: "Require multi-factor authentication", t: "check", v: u?.mfa, span: "all" }])}</div>`,
-      foot: `${u ? `<button class="btn" id="reset">${X.icon("key-round")}Reset password</button>` : ""}<button class="btn" data-close>Cancel</button><button class="btn primary" id="ok">${u ? "Save changes" : "Create account"}</button>` });
-    m.$("#reset")?.addEventListener("click", () => X.toast("Password reset link sent", u.email));
-    m.$("#ok").onclick = () => {
-      if (!X.validate(m.el)) return;
-      const d = X.formData(m.el);
-      if (["Administrator", "Secretary"].includes(d.role) && !d.mfa) { X.toast("MFA is required for privileged roles", "Turn on multi-factor authentication for this account.", "err"); return; }
-      if (u) Object.assign(u, d); else Us.push({ id: `USR-0${Us.length + 1}`, barangay: X.multi ? "All barangays" : X.scope, ...d, last: "Never" });
-      m.close(); tbl.render(); X.toast(u ? "Account updated" : "Account created", "The change was recorded in the audit log.");
-    };
+  const canGrant=permission=>!(permission.startsWith('census-')||permission.endsWith('-supporting-documents'))||X.can(permission);
+  const roles=Object.entries(X.ROLES);
+  const roleFor=u=>u?.roleKey||(u?.role==='Administrator'?'admin':u?.role==='Secretary'?'secretary':u?.role==='Official'?'official':'staff');
+  function render(){
+    page.innerHTML='<section class="stats">'+X.stat({l:'Active accounts',v:D.users.filter(u=>u.status==='Active').length,i:'user-check',link:{page:'users',query:{status:'Active'},fragment:'table'}})+X.stat({l:'Locked / deactivated',v:D.users.filter(u=>u.status!=='Active').length,i:'lock',link:{page:'users',query:{status:'Locked / deactivated'},fragment:'table'}})+'</section><section class="panel workflow-list" id="table"></section>';
+    X.table(page.querySelector('#table'),{rows:D.users,summaryFilters:true,emptyTitle:'No staff accounts',filters:[{k:'status',l:'Account status',o:['Active','Locked','Deactivated','Locked / deactivated'],test:(row,value)=>value==='Locked / deactivated'?row.status!=='Active':row.status===value}],keys:['name','email','role'],cols:[{k:'name',l:'Account',lead:true,r:u=>X.person(u.name,u.email)},{k:'role',l:'Role',r:u=>H.value(X.ROLES[roleFor(u)].label)},{k:'status',l:'Status',r:u=>X.badge(u.status)},{k:'permissions',l:'Permissions',r:u=>u.permissions?'Custom':'Role defaults'}],onRow:edit});
   }
-  document.getElementById("newBtn").onclick = () => edit(null);
-  document.getElementById("saveP").onclick = () => X.toast("Permissions saved", "Changes apply at each user's next sign-in.");
-  if (location.hash === "#new") edit(null);
+  function edit(u){
+    const base=roleFor(u),m=X.modal({title:u?'Edit staff account':'Add staff account',size:'lg',body:'<div class="grid-form">'+H.fields([{n:'name',l:'Full name',req:1},{n:'email',l:'Email',t:'email',req:1},{n:'role',l:'Role',t:'select',o:roles.map(([k,v])=>v.label),req:1},{n:'status',l:'Status',t:'select',o:['Active','Locked','Deactivated'],req:1},{n:'mfa',l:'Require MFA when connected',t:'check'}],{...u,role:X.ROLES[base].label,status:u?.status||'Active'})+'</div><div id="perms"></div><p class="workflow-issue" data-issue></p>',foot:'<button class="btn" data-close>Cancel</button><button class="btn" id="reset">Reset to role defaults</button><button class="btn primary" id="save">Save permissions</button>'});
+    const roleKey=()=>roles.find(([k,v])=>v.label===m.$('[name="role"]').value)?.[0]||'staff';
+    function draw(perms){m.$('#perms').innerHTML=groups.map(([l,ps])=>H.section(l,'<div class="grid-form">'+H.fields(ps.filter(canGrant).map(n=>({n:'perm_'+n,l:n==='health'?'Restricted health & family planning':n==='sensitive'?'Restricted demographic & program data':n==='review-resident'?'Review resident submissions':n.replaceAll('-',' '),t:'check'})),Object.fromEntries(ps.map(p=>['perm_'+p,perms.includes(p)])))+'</div>')).join('');}
+    draw(u?.permissions||X.ROLES[base].perms);
+    m.$('#reset').onclick=()=>draw(X.ROLES[roleKey()].perms);m.$('[name="role"]').onchange=m.$('#reset').onclick;
+    m.$('#save').onclick=()=>{try{const v=H.extract(m.el),key=roleKey();W.checkIssues(v,values=>[
+      ...(!values.name?.trim()?[{field:'name',message:'Enter the account name.'}]:[]),
+      ...(!values.email?.includes('@')?[{field:'email',message:'Enter the account email.'}]:D.users.some(a=>a.id!==u?.id&&a.email.toLowerCase()===values.email.toLowerCase())?[{field:'email',message:'An account already uses this email.'}]:[]),
+      ...(!values.status?[{field:'status',message:'Select an account status.'}]:[])
+    ]);
+      const current=u?.permissions||X.ROLES[base].perms;
+      const permissions=groups.flatMap(g=>g[1]).filter(p=>canGrant(p)?v['perm_'+p]:u&&current.includes(p));
+      const id=u?.id||W.id('USR');W.commit(s=>{s.users[id]={...u,id,name:v.name,email:v.email,role:v.role,roleKey:key,permissions,status:v.status,mfa:v.mfa,barangay:D.BARANGAY.name,last:'Never'};W.log(s,'Saved account permissions',id);});W.applyRecords();m.close();render();
+    }catch(e){H.issue(m.el,e);}};
+  }
+  document.querySelector('#new').onclick=()=>edit();render();
 })();
+

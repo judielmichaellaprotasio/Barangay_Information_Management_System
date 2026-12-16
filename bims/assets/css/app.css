@@ -1009,3 +1009,73 @@ button.pg-t:hover{transform:translateY(-1px);box-shadow:0 4px 12px -6px rgba(0,0
 /* stat card accent colours (used by dark mode) */
 .stat{--tone:#6fe3a3}.stat.gold{--tone:#ffcd73}.stat.green{--tone:#5ddc93}.stat.red{--tone:#ff8c6e}.stat.orange{--tone:#ffb066}.stat.violet{--tone:#74d4e6}.stat.blue{--tone:#7cc4ff}
 .auth-art .brand small,.pub-foot .brand small{color:rgba(255,255,255,.75)}
+
+/* ---- Team baseline (CHG-017B) layout rules for new modules ---- */
+.pub-top-full{flex-wrap:wrap}
+@media(max-width:1000px){.pub-top-full .pub-nav{margin-left:0}.pub-top-full .theme-pop{left:0;right:auto}.public main>section[id]{scroll-margin-top:140px}}
+@media(max-width:760px){.pub-top-full .brand{flex-basis:100%;min-width:0}.pub-top-full .brand small{display:block}.pub-top-full .brand b{font-size:15.5px}.pub-top-full .pub-nav{flex-wrap:wrap}}
+.btn>svg, .badge>svg{flex:none}
+.page-actions .btn, .panel-h .btn, .modal-f .btn, .list-item .btn, .t .btn{max-width:100%;white-space:normal;line-height:1.25;text-align:center}
+.workflow-actions, .t .cv{min-width:0}
+.t .badge, .list-item .badge{max-width:100%;white-space:normal;overflow-wrap:break-word;text-align:start}
+.stats>*{min-width:0}
+.stat .k>span:nth-child(2){flex:1;min-width:0}
+.stat-link{text-decoration:none;color:var(--ink)}
+.stat-link:focus-visible{outline:2px solid var(--primary);outline-offset:3px}
+.stat-arrow{display:inline-flex;flex:none;align-self:center;color:var(--muted)}
+.stat-arrow svg{width:15px;height:15px}
+.tabs button[aria-pressed=true]{color:var(--ink);border-color:var(--amber)}
+.tabs button:focus-visible{outline-offset:-3px}
+.tabs button:hover{color:var(--ink);background:var(--panel-2)}
+@media(max-width:720px){table.t.stack td::before{min-width:0;flex:0 1 42%;overflow-wrap:break-word}table.t.stack td>.cv{flex:0 1 58%;min-width:0}table.t.stack td[data-empty]{display:block;text-align:center}table.t.stack td[data-empty]::before{display:none}}
+@media(max-width:600px){.cs-menu.sheet{bottom:var(--sheet-bottom,0);max-height:var(--sheet-height,70dvh)!important}}
+@media print{.stat-arrow{display:none}}
+.stats>.stat{display:grid;grid-row:span 3;grid-template-rows:subgrid;row-gap:6px;padding:14px}
+.stat .k>span:nth-child(2){overflow-wrap:break-word}
+.grid-form>.field{min-width:0}
+.grid-form>.field:has(>label):not(:has(>input[type="radio"])){display:grid;grid-row:span 4;grid-template-rows:subgrid;row-gap:4px;align-self:stretch;}
+.grid-form>.field>label{grid-row:1;align-self:end;overflow-wrap:break-word}
+.grid-form>.field>.input, .grid-form>.field>.cs{grid-row:2;align-self:start}
+.grid-form>.field>.hint{grid-row:3}
+.grid-form>.field>.err{grid-row:4}
+.grid-form>.check{align-self:center;min-width:0}
+.field .input, .field .cs-btn, .toolbar .cs-btn, .table-dates input{min-height:42px}
+.field .cs-val, .toolbar .cs-val{white-space:normal;text-overflow:clip;overflow-wrap:break-word}
+.field textarea{width:100%;min-height:86px}
+.field>.label, .field>label{line-height:1.35}
+.toolbar :is(.cs, select.input){flex:1 1 174px;max-width:300px;min-width:0}
+.toolbar>.btn{min-height:40px}
+.btn>svg, .badge>svg{flex-shrink:0}
+@media(max-width:600px){.toolbar :is(.cs,select.input){max-width:none}}
+.g-main:has(>.panel:only-child){grid-template-columns:minmax(0,1fr)}
+.check .err{display:none}
+.check.invalid .err{display:block;grid-column:2;color:var(--red);font-size:12.5px}
+.check:has(>.err){display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start}
+.check:has(>.err)[hidden]{display:none}
+
+/* Document request history (staff view) */
+.doc-hist{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:10px}
+.doc-hist li{display:flex;gap:10px;align-items:flex-start;font-size:14px}
+.doc-hist .dot{width:10px;height:10px;border-radius:50%;background:var(--green);margin-top:6px;flex:none;box-shadow:0 0 0 3px var(--green-soft)}
+.doc-hist li:last-child .dot{background:var(--gold)}
+/* Summary cards: wide enough that labels wrap between words, never inside one */
+.stats{grid-template-columns:repeat(auto-fit,minmax(min(100%,196px),1fr))}
+.stat .k>span:nth-child(2){overflow-wrap:normal;word-break:normal;hyphens:manual}
+/* Layout fixes: narrow card groups inside panels, long labels */
+.stats.mini{grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr))}
+.kv .k{white-space:normal;overflow-wrap:break-word}
+.stat .k{flex-wrap:nowrap}
+.stat .k>span:nth-child(2){overflow-wrap:break-word}
+.stats.mini{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (min-width:1700px){.stats.mini{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:420px){.stats.mini{grid-template-columns:minmax(0,1fr)}}
+.legend span{max-width:100%;min-width:0;flex-wrap:wrap}
+.legend b,.legend span::before{flex:none}
+.list-item .body{min-width:0;overflow-wrap:break-word}
+.list-item>.badge{flex:none;max-width:45%}
+.cf-head .cf-meta{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px}.cf-head .cf-meta>span{white-space:nowrap}
+@media (max-width:420px){.pub-top-full .brand>span:not(.seal){display:block;min-width:0}.pub-top-full .brand b{font-size:15px}}
+/* Public header: drop links that are repeated in the hero and quick cards as space runs out */
+@media (max-width:1240px){.pub-top-full .pub-nav a.link[href$="#services"],.pub-top-full .pub-nav a.link[href="verify.html"]{display:none}}
+@media (max-width:1080px){.pub-top-full .pub-nav a.link[href="track-request.html"]{display:none}}
+@media (max-width:940px){.pub-top-full .pub-nav a.link[href="request-document.html"]{display:none}}

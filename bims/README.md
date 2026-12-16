@@ -1,66 +1,82 @@
-# BIMS — Front end (Barangay Southern Davao)
+# Barangay Information Management System (BIMS)
 
-Responsive front end for the Barangay Information Management System, built from the *BIMS Structure & Flow Blueprint v3.0*. Plain HTML, CSS and JavaScript — no build step, so it drops straight into a JSP / Tomcat project.
+## Project overview
 
-## Run it
-Open `index.html` in a browser (or serve the folder with any static server). Internet is needed for fonts, icons (Lucide) and charts (Chart.js), loaded from CDNs.
+BIMS is a frontend prototype for Barangay Southern Davao, Panabo City. It supports fictional resident intake and review, Census management, community records, document requests and authorized record outputs. This package contains the accepted CHG-017B functional baseline for frontend integration.
 
-- **Staff side:** open `login.html`, choose a role under **Sign in as**, then type any email and any password. The role you choose decides which pages and actions you get, and the dashboard shows your name (taken from the email) and role. Barangay Admin and Secretary also see the 6-digit verification step; any 6 digits work. If you use one of the sample emails below, that account's real name is shown instead:
-  - Barangay Admin — `admin@southerndavao.gov.ph` (asks for a 6-digit code; any 6 digits)
-  - Secretary — `secretary@southerndavao.gov.ph` (asks for a 6-digit code)
-  - Staff — `r.cabahug@southerndavao.gov.ph`
-  - Official — `captain@southerndavao.gov.ph`
-  - Locked / deactivated examples — `l.ybanez@…`, `p.navarro@…`
-  Opening a staff page while signed out goes to the sign-in page.
-- The system serves **Barangay Southern Davao only**. The highest role is **Barangay Admin**; there is no city-level or multi-barangay account.
-- **Resident side (no accounts, no sign-in):** `request.html` (request a document), `register.html` (household form) and `track-request.html` (track with reference number + private code). Only barangay personnel sign in.
-- The top bar shows who is signed in and their role. Each role only sees its own menu; restricted fields show a lock.
-- The **Online** chip in the top bar simulates offline mode (used by the Census encode form).
-- **Ctrl/⌘ + K** opens global search.
+## System requirements
 
-## Pages ↔ blueprint modules
-| Page | Module |
-|---|---|
-| `dashboard.html` | 1 Dashboard |
-| `residents.html` | 2 Resident information |
-| `voters.html` | 3 Voter registration information |
-| `households.html` | 4 Household & family |
-| `properties.html` | 5 Property, landlord & rental · 6 House type & condition |
-| `businesses.html` | 7 Business & livelihood |
-| `farmers.html` | 8 Farmer & agriculture |
-| `census.html` | 9 Census |
-| `life-events.html` | 10 Life events |
-| `special-population.html` | 11 PWD & special population |
-| `documents.html` | 12 Document management (+ certificate with QR) |
-| `blotter.html` | 13 Incident & blotter |
-| `request.html`, `register.html`, `track-request.html` | 14 Public forms for residents — request a document, household form, tracking (no resident accounts) |
-| `reports.html` | 15 Reports & analytics |
-| `users.html` | 16 User & access management |
-| `audit.html` | 17 Security & access monitoring |
-| `system.html` | 18 Monitoring · 19 Backup & recovery · 20 Offline sync |
-| `verify.html` | QR document verification (public) |
-| `index.html`, `login.html` | Public home and sign-in |
+- Modern Chrome or Edge with browser storage enabled.
+- Visual Studio Code with Live Server, or another editor and local HTTP server.
+- Internet access for externally loaded fonts, icons, charts, PDF downloads and applicable QR previews.
 
-## Folder structure
-```
-assets/css/app.css        Design tokens + every component style (light & dark)
-assets/js/data.js         SAMPLE data only — replace with API calls
-assets/js/core.js         App shell, role permissions, table, modal, toast, forms, search, certificate
-assets/js/pages/*.js      One script per page
-*.html                    Page shells (each loads data.js → core.js → its page script)
-```
+## Getting started
 
-## Notes for the backend team
-- Every record carries a `barangay` field (always "Southern Davao"), so the database can support more barangays later if ever needed.
-- Sample barangays, officials and staff names are invented for the demo.
-- Field names in `data.js` follow the blueprint's database fields (resident, household, property, rental, business, farmer, census, life event, document, incident, user, audit).
-- Swap each `BIMS.data.*` array for a `fetch()` to your servlet (e.g. `GET /api/residents`) and re-render. Forms already validate on the client; the server must validate again.
-- Role rules live in `ROLES` inside `core.js`. They only hide UI — **enforce the same permissions on the server.**
-- The QR code encodes only a verification URL (`/verify?ref=…`), never personal data.
-- Colours (light & dark, defined as CSS variables at the top of `app.css`): navy `#1b3553`, steel blue `#2f6f91`, dusty teal `#7fb0c2`, cream `#f6efe3`, amber `#e9a23b`, rust `#c4532a`. The moon/sun button in the top bar switches theme (remembered per browser). Fonts: Instrument Sans (UI), Libre Caslon Text (certificates).
+1. Extract the ZIP to a new folder and open the included `BIMS` folder in your editor.
+2. Open `index.html` with Live Server, or serve the folder with an equivalent HTTP server. Use the localhost or 127.0.0.1 address and port shown by your server.
+3. Choose **Submit information** for a fictional individual registration, household registration or information update. Save the pending registration reference and use the available view, print or PDF action.
+4. In the same tab, return to the homepage and choose **Personnel sign in**. Pick a role (for example Barangay Admin), type any email and password, and sign in. Admin, System Administrator and Secretary get a prototype verification step: any 6 digits work. **Local staff testing** (`staff-test.html`) still works for choosing an individual fictional account.
+5. Use the staff sidebar to open administrative modules. Links and actions depend on the selected simulated role.
 
-## Profile photo camera
+## Application folder structure
 
-**Settings → Profile → Take a photo** opens the device camera with a live preview. You can switch between the front and back camera, then capture, retake, or use the photo, and crop it before it is saved. Browsers only allow the camera on **HTTPS** or **localhost**, and only after the user allows camera access. When the server is set up, serve BIMS over HTTPS (for example, Tomcat with an SSL certificate). On phones where a live camera isn't available, the button opens the phone's own camera app instead.
+| Path | Purpose |
+| --- | --- |
+| `*.html` | Public and staff pages. Start at `index.html`. |
+| `assets/css/` | Shared screen, responsive and print styles. |
+| `assets/img/` | Browser and device icons. |
+| `assets/js/` | Shared configuration, fictional data, interface, forms, sessions and workflows. |
+| `assets/js/pages/` | Page-specific scripts. |
+| `migration-template.csv` | Header-only template linked from Record Migration. |
+| `manifest.webmanifest` | App metadata and icon references. Offline caching requires separate work. |
 
-See **CHANGES-Rev03.md** for the Rev03 front-end updates, test results and the backend-required list.
+The shared scripts include `config.js` for barangay and purok settings, `data.js` for fictional seed records, `core.js` and `staff-session.js` for the interface and demo session, `resident-workflow.js` and `resident-directory.js` for record behavior, and `workspace-ui.js` for forms and print/export helpers.
+
+## Available functionality
+
+- Public registration and updates, resident submissions and duplicate review, and resident records and profiles.
+- Independent Census collection controls, dated snapshots, historical revisions, and Resident Directory.
+- Household and family management, dwellings and occupancy, Business Registry, CSV and supported XLSX migration, Life Events and Deceased Residents Registry.
+- Public and walk-in document requests with staff review, plus preparation, pickup and release (Judiel J-06): Approved → Preparing Document → Ready for Pickup → Released. Each request has a private 6-character tracking code and a dated history. Release requires a valid-ID check and, when there is a fee, Paid (OR number) or Exempt (reason); a request cannot be released twice. Public tracking is on `track-request.html` (reference + code, generic error, 5 tries then a 60-second wait).
+- Census Form 2027 tab in Reports: one page per household in the paper census layout, with print and landscape PDF, built from baseline resident, household and occupancy records. Restricted fields follow the baseline permissions and every output is logged.
+- Dashboard and Reports, simulated user permissions and account states, audit and settings.
+- Authorized individual and collective previews, browser print and PDF exports, including current-page and all-matching results where provided.
+
+## Fictional demonstration and testing
+
+Use the built-in fictional seed records and fictional entries. Begin with fresh browser storage. Keep linked registration and staff review in the same tab, as workflow records are temporary and browser-local. Use only the provided fictional supporting samples. National ID preview values are transient. The fictional attachment follows the existing member evidence workflow. Theme changes preserve an active draft.
+
+These loopback testing routes and simulated accounts are for frontend collaboration. They must never serve as production authentication. Do not enter actual resident, health, Census, identity, contact, document or migration data.
+
+## Runtime dependencies
+
+| Dependency | Use and offline effect |
+| --- | --- |
+| Instrument Sans and Libre Caslon Text via Google Fonts | Falls back to system sans-serif and Georgia or serif fonts. |
+| Lucide 0.468.0 | Some icons may be missing when the library cannot load. |
+| Chart.js 4.4.9 | Dashboard and Reports canvas charts and report chart capture. |
+| jsPDF 2.5.1 | Actual PDF downloads. Native print for local record views is a separate action. |
+| qrcode-generator 1.4.4 | Applicable fictional QR previews. A preview does not establish authenticity. |
+
+CSV and supported unencrypted XLSX migration run in the browser. XLSX uses browser decompression and XML APIs. Internet-free browsing with a local HTTP server does not provide production offline synchronization.
+
+## Current limitations
+
+Production PHP and MySQL, secure sign-in and server-side authorization, actual National ID collection, secure uploads and storage, secure public tracking, and authentic issuance are pending. Supporting documents are fictional. Some features rely on external resources. Official barangay policies and final frontend design integration still require review.
+
+## Collaboration guidelines
+
+Judiel owns the final visual design and the remaining assigned frontend functionality. Use this verified functional baseline and retain equivalent behavior for approved validation, identifiers, permissions, history, filters, accessibility, privacy and print/export actions. See the separate Judiel Rev04 assignment guideline for responsibilities, exact paths and acceptance checks.
+
+
+## Visual design and Judiel's integration (Rev04)
+
+This package keeps the CHG-017B functions above and applies Judiel's final visual design on top:
+
+- Green palette with the official Barangay Southern Davao seal (`assets/img/seal-*.png`, `assets/js/seal-data.js` for PDFs), richer dark mode and the existing animations.
+- Settings drawer (gear in the top bar): profile name, nickname, photo upload/crop/camera, appearance, text size, reduced motion, password form (prototype only, nothing stored).
+- Dashboard greeting that follows the time in the Philippines (Magandang umaga / hapon / gabi), live clock, profile photo, and Documents released per month (counted by release date).
+- Browser tab always reads "Barangay Information Management System".
+- Back button on staff pages.
+
+Prototype sign-in: `staff-session.js` now allows a test session on any host (local server, GitHub Pages, preview) so reviewers can open staff pages. It remains a browser-only test session, never authentication. See `CHANGES-Rev04.md` for the full list.

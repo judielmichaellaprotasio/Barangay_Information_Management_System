@@ -1,60 +1,124 @@
-/* Life Events & Resident Record Updates — Module 10 */
-(function () {
-  const { ui: X, data: D, util: U } = BIMS;
-  const page = X.shell({ page: "life-events", title: "Life events", crumbs: ["Services", "Life events"], sub: "Births, marriages, deaths and residency changes. Approved updates change the resident record while the previous values stay in its history.", actions: `<button class="btn primary" id="newBtn">${X.icon("plus")}Record life event</button>` });
-  if (!page) return;
-  const E = D.lifeEvents, t = X.countBy(E, "type");
-  const ic = { Birth: "baby", Marriage: "gem", Death: "flower-2", "Transfer of Residency": "truck", "Change of Address": "map-pin", "Change of Civil Status": "user-round-pen", Separation: "split" };
+(function(){
+  const {ui:X,data:D,util:U,residentWorkflow:W,workspaceUI:H}=BIMS;
+  const canRecord=X.can('life-events')&&X.can('edit');
+  const canReport=X.can('life-events')&&X.can('residents')&&X.can('approve')&&X.can('reports');
+  const page=X.shell({page:'life-events',title:'Life Events',crumbs:['Resident Management','Life Events'],actions:canRecord?'<button class="btn primary" id="new">Record life event</button>':''});
+  if(!page)return;
+  const types=W.lifeEventTypes;
+  let registry=false;
+  function render(){
+    page.innerHTML='<div class="tabs section-tabs" role="group" aria-label="Life Events sections"><button type="button" id="eventsView" aria-pressed="'+!registry+'">Event reports</button>'+(X.can('residents')?'<button type="button" id="registryView" aria-pressed="'+registry+'">Deceased Residents Registry</button>':'')+'</div><section class="panel workflow-list" id="table"></section>';
+    page.querySelector('#eventsView').onclick=()=>switchView(false);
+    page.querySelector('#registryView')?.addEventListener('click',()=>switchView(true));
+    const mount=page.querySelector('#table');
+    const action=eventId=>'<button type="button" class="btn sm" data-life-event="'+X.esc(eventId)+'">View event</button>';
+    mount.onclick=event=>{const button=event.target.closest('[data-life-event]');if(button)view(W.lifeEvents().find(row=>row.id===button.dataset.lifeEvent));};
+    if(registry){
+      const rows=W.deceasedRegistry();
+      const table=X.table(mount,{rows,puroks:D.PUROKS,dateRange:{k:'date',label:'Date of death'},sort:'date',dir:-1,searchDelay:100,keys:['name','id'],ph:'Search name or Resident ID',
+        emptyTitle:'No verified deaths recorded',emptyHint:'Pending and rejected reports remain under Event reports.',
+        tools:canReport?'<button type="button" class="btn" id="deathSummary">Annual report</button>'+H.listingButtons():'',
+        filters:[{k:'year',l:'Year of death',o:[...new Set(rows.map(row=>row.year))].sort().reverse()},{k:'purok',l:'Purok',o:D.PUROKS}],
+        cols:[{k:'name',l:'Resident',lead:true,r:e=>X.person(e.name,e.id)},{k:'date',l:'Date of death'},{k:'purok',l:'Purok at verification'},{k:'eventId',l:'Details',sort:false,r:e=>action(e.eventId)}],
+        onRow:row=>view(W.lifeEvents().find(event=>event.id===row.eventId))});
+      if(canReport)H.bindListing(mount,table,{title:'Deceased Residents Registry listing',filename:'bims-deceased-residents',landscape:false,
+        allowed:()=>X.can('life-events')&&X.can('residents')&&X.can('approve')&&X.can('reports'),
+        columns:['Resident ID','Resident','Date of death','Purok at verification'],row:r=>[r.id,r.name,r.date,r.purok]});
+      mount.querySelector('#deathSummary')?.addEventListener('click',report);
+      return;
+    }
+    X.table(mount,{returnState:'life-events',emptyTitle:'No life event reports',rows:W.lifeEvents().sort((a,b)=>String(b.submittedAt||'').localeCompare(a.submittedAt||'')||b.date.localeCompare(a.date)),keys:['name','id','resident','type'],
+      filters:[{k:'type',l:'Event type',o:types},{k:'status',l:'Status',o:['Submitted','Under Review','Approved','Rejected','Corrected']}],
+      cols:[{k:'name',l:'Resident',lead:true,r:e=>X.person(e.name,e.id)},{k:'type',l:'Event'},{k:'date',l:'Date'},{k:'status',l:'Status',r:e=>X.badge(e.status)},{k:'id',l:'Details',sort:false,r:e=>action(e.id)}],onRow:view});
+  }
+  function switchView(value){
+    registry=value;
+    render();
+    page.querySelector(registry?'#registryView':'#eventsView').focus();
+  }
+  function report(){
+    const rows=W.deceasedReport();
+    const m=X.modal({title:'Verified deaths by year',body:rows.length?H.kv(rows.map(row=>[row.year,row.count])):'<p class="muted">No verified deaths recorded.</p>',
+      foot:'<button class="btn" data-close>Close</button>'+(rows.length?'<button class="btn primary" id="exportDeathSummary">Export counts as CSV</button><button type="button" class="btn" data-death-print>View printable report</button>':'')});
+    m.$('[data-death-print]')?.addEventListener('click',()=>H.openPrintable({title:'Deceased Residents Registry report',
+      filename:'bims-verified-deaths-by-year',metadata:[['Scope','Verified deaths by year']],
+      sections:[{title:'Annual totals',columns:['Year','Verified deaths'],rows:W.deceasedReport().map(row=>[row.year,row.count])}]},()=>
+      X.can('life-events')&&X.can('residents')&&X.can('approve')&&X.can('reports')));
+    m.$('#exportDeathSummary')?.addEventListener('click',async()=>{
+      try {
+        const csv='Year,Verified deaths\r\n'+W.deceasedReport().map(row=>row.year+','+row.count).join('\r\n');
+        await X.saveFile(new Blob([csv],{type:'text/csv;charset=utf-8'}),'bims-verified-deaths-by-year.csv');
+      }catch(error){X.toast(error.message);}
+    });
+  }
+  function view(e){
+    if(!e)return;
+    const r=U.byId[e.resident], queued=['Submitted','Under Review'].includes(e.status);
+    const pending=queued&&W.canReviewLifeEvent(e);
+    const evidence=X.can('approve')||X.can('sensitive');
+    const correction=e.type==='Death'&&e.status==='Approved'&&e.effects&&r?.lifeStatusEvent===e.id&&X.can('approve')&&canRecord;
+    const census=e.type==='Death'&&r&&e.status==='Approved'&&X.can('census')?W.deceasedCensusHistory(r.id):null;
+    const history=e.history?.length?H.section('Verification history',e.history.map(change=>H.kv([
+      ['Decision',change.status],['Reviewer',change.reviewer],['Recorded',change.at],...(evidence?[['Reason',change.reason]]:[])
+    ])).join('')):'';
+    const household=e.effects?.household;
+    const m=X.modal({title:e.type,sub:H.value(e.id),size:'lg',body:'<div class="workflow-stack">'+
+      H.section('Resident',X.can('residents')?H.residentLink(r):H.value(r?U.fullName(r):''))+H.kv([['Event date',e.date],['Review status',e.status],['Recorded by',e.submittedBy],['Reviewed by',e.reviewer],
+        ...(evidence?[['Supporting reference',e.docs],['Remarks',e.rem],['Reason',e.reason]]:[]),
+        ...(e.civil?[['Verified civil status',e.civil]]:[]),...(e.purok?[['Destination purok',e.purok],['Street / sitio',e.street]]:[])])+history+
+      (census?H.section('Census participation',census.length?census.map(row=>H.kv([['Cycle',row.year],['Reference date',row.referenceDate],['Revision',row.revision||'Open cycle'],['Purok at Census',row.purok]])).join(''):'<p class="muted">No Census inclusion on file.</p>'):'')+
+      (household&&X.can('households')?H.section('Household membership','<p>Membership ended on the event date.</p><a href="households.html#'+encodeURIComponent(household.household)+'">Open household</a>'):'')+
+      (queued&&X.can('approve')&&!pending?'<p class="notice gold">A different authorized account must review this event.</p>':'')+
+      (pending?H.fields([{n:'reason',l:'Review reason',t:'textarea',req:1},{n:'verified',l:'I verified the event and supporting record.',t:'check'}])+'<p class="workflow-issue" data-issue role="alert"></p>':'')+'</div>',
+      foot:(pending?'<button class="btn danger" data-go="Rejected">Reject</button><button class="btn primary" data-go="Approved">Approve event</button>':correction?'<button class="btn" data-close>Close</button><button class="btn primary" id="correctDeath">Correct erroneous death</button>':'')+(e.status==='Approved'&&X.can('residents')?'<button type="button" class="btn" data-event-print>View printable record</button>':'')});
 
-  // Summary cards follow the table's filters (e.g. a purok); "all" shows every record.
-  const kpi = (ROWS, f = {}) => { const E = ROWS, t = X.countBy(E, "type"); return `${X.scopeNote(f, { purok: "", type: "Type", category: "Category", status: "Status", sex: "Sex" })}
-  <section class="stats">
-    ${X.stat({ l: "Waiting for review", v: E.filter((e) => ["Submitted", "Under Review"].includes(e.status)).length, i: "inbox", tone: "gold" })}
-    ${X.stat({ l: "Births (90 days)", v: t["Birth"] || 0, i: "baby", tone: "green" })}
-    ${X.stat({ l: "Marriages", v: t["Marriage"] || 0, i: "gem", tone: "violet" })}
-    ${X.stat({ l: "Deaths", v: t["Death"] || 0, i: "flower-2" })}
-    ${X.stat({ l: "Residency changes", v: (t["Transfer of Residency"] || 0) + (t["Change of Address"] || 0), i: "truck", tone: "orange" })}
-  </section>`; };
-  const drawKpi = (rows, f) => { const el = document.getElementById("kpi"); if (!el) return; el.innerHTML = kpi(rows, f); X.paint(); };
-  page.innerHTML = `
-  <div id="kpi"></div>
-  <section class="panel" id="tbl"></section>`;
-
-  const tbl = X.table(document.getElementById("tbl"), {
-    onScope: drawKpi,
-    rows: E, keys: ["id", "name", "type", "resident"], ph: "Search by resident or event ID",
-    tabs: { k: "status", o: ["Submitted", "Under Review", "Approved", "Rejected"] },
-    filters: [...X.brgyFilter(), { k: "purok", l: "Purok", o: D.PUROKS }, { k: "type", l: "Event type", o: Object.keys(ic) }],
-    cols: [
-      { k: "type", l: "Event", lead: true, r: (e) => `<div class="person"><span class="avatar blue">${X.icon(ic[e.type] || "calendar")}</span><span><b>${e.type}</b><small>${e.id}</small></span></div>` },
-      ...X.brgyCol(),
-      { k: "name", l: "Resident", r: (e) => `<a href="residents.html#${e.resident}">${X.esc(e.name)}</a>` },
-      { k: "date", l: "Event date", r: (e) => `<span class="mono">${X.fmtDate(e.date)}</span>` },
-      { k: "submittedBy", l: "Submitted by", hide: 1 },
-      { k: "docs", l: "Documents", hide: 1 },
-      { k: "status", l: "Status", r: (e) => X.badge(e.status) },
-    ],
-    onRow: (e) => {
-      const r = U.byId[e.resident];
-      const open = ["Submitted", "Under Review"].includes(e.status);
-      const m = X.modal({ title: `${e.type} — ${e.name}`, sub: `${e.id} · submitted by ${X.esc(e.submittedBy)}`, drawer: true,
-        body: `<div>${X.badge(e.status)}</div><div class="kv"><div><span class="k">Event date</span><span class="v">${X.fmtDate(e.date)}</span></div><div><span class="k">Supporting document</span><span class="v">${e.docs}</span></div><div><span class="k">Reviewed by</span><span class="v">${e.reviewer || "Not yet reviewed"}</span></div></div>
-        <div class="form-section"><h3>Change to the record</h3><div class="table-wrap" style="border:1px solid var(--line);border-radius:12px"><table class="t"><thead><tr><th>Field</th><th>Current</th><th>Proposed</th></tr></thead><tbody>${e.type === "Change of Civil Status" || e.type === "Marriage" ? `<tr><td>Civil status</td><td>${r.civil}</td><td><b>Married</b></td></tr>` : e.type === "Death" ? `<tr><td>Record status</td><td>${r.status}</td><td><b>Deceased</b></td></tr>` : e.type === "Birth" ? `<tr><td>Household members</td><td>${D.households.find((h) => h.id === r.household)?.size}</td><td><b>+1 newborn</b></td></tr>` : `<tr><td>Address</td><td>${X.esc(r.house + " " + r.street)}</td><td><b>New address on form</b></td></tr>`}</tbody></table></div><p class="small muted">The current value is kept in the record history after approval.</p></div>
-        ${open ? `<div class="field"><label for="rm">Review remarks</label><textarea class="input" id="rm" placeholder="Optional for approval, required when rejecting"></textarea></div>` : ""}`,
-        foot: open && X.can("approve") ? `<button class="btn danger" id="rej">Reject</button><button class="btn primary" id="app">${X.icon("check")}Approve update</button>` : "" });
-      m.$("#app")?.addEventListener("click", () => { e.status = "Approved"; e.reviewer = X.meName(); m.close(); tbl.render(); X.toast("Update approved", "The resident record was updated and the change logged."); });
-      m.$("#rej")?.addEventListener("click", () => { if (!m.$("#rm").value.trim()) { m.$("#rm").focus(); X.toast("Add a reason for rejecting", "", "err"); return; } e.status = "Rejected"; m.close(); tbl.render(); X.toast("Update rejected", "The submitter will see your remarks.", "warn"); });
-    },
-  });
-
-  document.getElementById("newBtn").onclick = () => {
-    const m = X.modal({ title: "Record a life event", size: "lg", body: `<div class="grid-form">${X.fields([
-      { n: "type", l: "Event type", t: "chips", o: Object.keys(ic).concat("Other"), span: "all" },
-      { n: "res", l: "Resident", t: "select", o: D.residents.slice(0, 80).map((r) => `${r.id} — ${U.fullName(r)}`), req: 1, span: 2 }, { n: "date", l: "Event date", t: "date", req: 1 },
-      { n: "doc", l: "Supporting document", t: "file", optional: 1, span: 2, hint: "PDF or image, up to 5 MB. Files are scanned and validated on upload." },
-      { n: "rem", l: "Remarks", t: "textarea", optional: 1, span: "all" },
-    ])}</div>`, foot: `<button class="btn" data-close>Cancel</button><button class="btn primary" id="ok">Submit for review</button>` });
-    m.$("#ok").onclick = () => { if (!X.validate(m.el)) return; m.close(); X.toast("Life event submitted", "It will appear in the review queue."); };
-  };
-  if (location.hash === "#new") document.getElementById("newBtn").click();
+    m.$('[data-event-print]')?.addEventListener('click',()=>{
+      const allowed=()=>X.can('life-events')&&X.can('residents')&&W.lifeEvents().some(row=>row.id===e.id&&row.status==='Approved');
+      H.openPrintable({title:'Verified Life Event record',filename:'bims-life-event-'+e.id,
+        metadata:[['Event reference',e.id],['Event type',e.type],['Status',e.status],['Event date',e.date]],
+        sections:[{title:'Verified information',fields:[['Resident ID',e.resident],['Resident',r?U.fullName(r):''],
+          ['Civil status recorded by event',e.civil],['Destination purok',e.purok]]},
+          {title:'Verification history',columns:['Decision','Recorded at'],rows:(e.history||[]).map(row=>[row.status,row.at])}],
+        note:'Supporting document references and review remarks are excluded.'},allowed);
+    });
+    m.$$('[data-go]').forEach(b=>b.onclick=()=>{try{
+      W.reviewLifeEvent(e.id,b.dataset.go,H.extract(m.el));m.close();render();
+    }catch(err){H.issue(m.el,err);}});
+    m.$('#correctDeath')?.addEventListener('click',()=>{m.close();correct(e);});
+  }
+  function correct(e){
+    const m=X.modal({title:'Correct erroneous death',size:'sm',body:'<p>Confirm that the death record is incorrect. The original decision remains in history.</p>'+H.fields([
+      {n:'reason',l:'Correction reason',t:'textarea',req:1},{n:'confirmed',l:'Confirm this review decision',t:'check'}
+    ])+'<p class="workflow-issue" data-issue role="alert"></p>',
+      foot:'<button class="btn" data-close>Cancel</button><button class="btn primary" id="saveCorrection">Save correction</button>'});
+    m.$('#saveCorrection').onclick=()=>{try{
+      const updated=W.correctDeath(e.id,H.extract(m.el));m.close();render();view(updated);
+    }catch(err){H.issue(m.el,err);}};
+  }
+  function create(resident,type){
+    if(!canRecord)return;
+    const labels=Object.fromEntries(D.residents.filter(W.hasVerifiedIdentity).map(row=>[row.id,H.label(row.id)]));
+    const defs=[{n:'resident',l:'Resident',t:'select',o:Object.keys(labels),labels,req:1},{n:'type',l:'Event type',t:'select',o:types,req:1},
+      {n:'date',l:'Event date',t:'date',req:1},{n:'civil',l:'Verified civil status if applicable',t:'select',o:W.lifeCivilStatuses,when:values=>['Marriage','Change of Civil Status','Separation'].includes(values.type)},
+      {n:'purok',l:'Destination purok',t:'select',o:D.PUROKS,req:1,when:['type','Change of Address']},
+      {n:'street',l:'Destination street / sitio',when:['type','Change of Address']},
+      {n:'docs',l:'Supporting document reference',req:1},{n:'rem',l:'Remarks / proposed change',t:'textarea',span:'all'}];
+    const m=X.modal({title:'Record life event',size:'lg',body:'<div class="grid-form">'+H.fields(defs,{resident:Object.hasOwn(labels,resident)?resident:'',type:types.includes(type)?type:''})+'</div>'+
+      '<p class="small muted">For a new child, <a href="register.html">open resident registration</a>. Record the birth event after identity verification. Use Dwellings &amp; Occupancy for a linked household address change.</p><p class="workflow-issue" data-issue role="alert"></p>',
+      foot:'<button class="btn" data-close>Cancel</button><button class="btn primary" id="save">Submit for review</button>'});
+    H.conditional(m.el,defs);
+    m.$('#save').onclick=()=>{try{
+      const v=H.extract(m.el);
+      W.recordLifeEvent(v);
+      m.close();registry=false;render();
+    }catch(err){H.issue(m.el,err);}};
+  }
+  document.querySelector('#new')?.addEventListener('click',()=>create());render();
+  const params=new URLSearchParams(location.search);
+  if(params.get('resident'))create(params.get('resident'),params.get('event'));
+  try {
+    const id=decodeURIComponent(location.hash.slice(1));
+    if(id)view(W.lifeEvents().find(e=>e.id===id));
+  }catch(error){if(!(error instanceof URIError))throw error;}
 })();
+

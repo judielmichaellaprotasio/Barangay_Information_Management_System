@@ -7,6 +7,12 @@
   const B = window.BIMS;
   const D = B.data;
   const U = B.util;
+  const access = B.staffSession;
+  const initialSession = access.read();
+  const staffTestPage = access.local() && location.pathname.endsWith("/staff-test.html");
+  if (initialSession.status === "active" || staffTestPage) {
+    try { B.residentWorkflow.applyRecords(); } catch { /* Browser storage may be disabled. */ }
+  }
 
   /* ---------- helpers ---------- */
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -54,37 +60,78 @@
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const fmtDate = (s) => { if (!s) return "—"; const [y, m, d] = s.split("-").map(Number); return `${MONTHS[m - 1]} ${d}, ${y}`; };
+  const fmtDate = (s) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s ?? ""))) return "—"; const [y, m, d] = s.split("-").map(Number); return `${MONTHS[m - 1]} ${d}, ${y}`; };
   const initials = (name) => { const w = String(name || "").replace(/\(.*?\)/g, "").replace(/^(Hon\.|Kgd\.|Ma\.)\s*/, "").split(/\s+/).filter((x) => x && !/^([A-Z]\.|Jr\.?|Sr\.?|II|III|IV)$/.test(x)); return ((w[0] || "?")[0] + (w.length > 1 ? w[w.length - 1][0] : "")).toUpperCase(); };
   const num = (n) => Number(n).toLocaleString("en-PH");
   const store = { get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 
   /* ---------- Theme (light / dark) ---------- */
-  // Each user picks Light, Dark or Match device. Saved per account (by email) on this browser,
-  // so people sharing one office computer keep their own choice. Backend: save it to the user profile.
-  const themeKey = () => { const u = store.get("bims-user", null); return `bims-theme:${(u && u.email ? u.email : "guest").toLowerCase()}`; };
-  const themePref = () => store.get(themeKey(), store.get("bims-theme", "system")) || "system";
-  const theme = () => document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-  // Save for this account AND as this device's last choice, so a choice made before signing in
-  // (or by a new account) carries over instead of falling back to the device setting.
-  const setTheme = (t) => { store.set(themeKey(), t); store.set("bims-theme", t); if (t === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t; location.reload(); };
+  // Frontend preview only: appearance is saved for this browser, not a signed-in account.
+  const themeKey = "bims-theme:guest";
   const THEMES = [["light", "Light", "sun"], ["dark", "Dark", "moon"], ["system", "Match device", "monitor"]];
+  const rootTheme = document.documentElement.dataset.theme;
+  const savedTheme = store.get(themeKey, rootTheme || store.get("bims-theme", "system"));
+  let appearance = THEMES.some(([key]) => key === savedTheme) ? savedTheme : "system";
+  const systemTheme = matchMedia("(prefers-color-scheme: dark)");
+  const themePref = () => appearance;
+  const theme = () => document.documentElement.dataset.theme || (systemTheme.matches ? "dark" : "light");
+  function applyTheme() {
+    if (appearance === "system") delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = appearance;
+  }
+  function closeThemeMenu(pop) {
+    const trigger = pop.parentElement.querySelector("[data-theme-menu]");
+    trigger?.setAttribute("aria-expanded", "false");
+    pop.remove();
+    return trigger;
+  }
+  function refreshThemeCharts() {
+    refreshColors();
+    for (const chart of Object.values(window.Chart?.instances || {})) chart.update("none");
+  }
+  function setTheme(value) {
+    const choice = THEMES.find(([key]) => key === value);
+    if (!choice) return;
+    const previous = theme();
+    appearance = value;
+    store.set(themeKey, value);
+    applyTheme();
+    if (theme() !== previous) refreshThemeCharts();
+    const [, label, glyph] = choice;
+    for (const pop of document.querySelectorAll(".theme-pop")) closeThemeMenu(pop);
+    for (const trigger of document.querySelectorAll("[data-theme-menu]")) {
+      trigger.title = "Appearance: " + label;
+      trigger.setAttribute("aria-label", trigger.title);
+      trigger.innerHTML = icon(glyph);
+    }
+    paint();
+  }
   const themeBtn = () => { const p = themePref(); const cur = THEMES.find((x) => x[0] === p) || THEMES[2]; return `<div class="rel theme-wrap"><button class="btn ghost icon theme-btn" data-theme-menu aria-haspopup="menu" aria-expanded="false" aria-label="Appearance: ${cur[1]}" title="Appearance: ${cur[1]}">${icon(cur[2])}</button></div>`; };
   document.addEventListener("click", (e) => {
-    const pick = e.target.closest("[data-set-theme]"); if (pick) { setTheme(pick.dataset.setTheme); return; }
+    const pick = e.target.closest("[data-set-theme]");
+    if (pick) {
+      const trigger = pick.closest(".theme-wrap").querySelector("[data-theme-menu]");
+      setTheme(pick.dataset.setTheme);
+      trigger?.focus({ preventScroll: true });
+      return;
+    }
     const b = e.target.closest("[data-theme-menu]");
-    document.querySelectorAll(".theme-pop").forEach((x) => { if (!b || !x.parentElement.contains(b)) { x.remove(); x.parentElement?.querySelector("[data-theme-menu]")?.setAttribute("aria-expanded", "false"); } });
+    document.querySelectorAll(".theme-pop").forEach(pop => { if (!b || !pop.parentElement.contains(b)) closeThemeMenu(pop); });
     if (!b) return;
     const host = b.parentElement, open = host.querySelector(".theme-pop");
-    if (open) { open.remove(); b.setAttribute("aria-expanded", "false"); return; }
+    if (open) { closeThemeMenu(open); return; }
     const p = themePref();
     const pop = document.createElement("div");
     pop.className = "pop theme-pop"; pop.setAttribute("role", "menu");
-    pop.innerHTML = `<div class="pop-h"><b>Appearance</b></div><div style="padding:8px;display:flex;flex-direction:column;gap:4px">${THEMES.map(([k, l, i]) => `<button class="pal-item${k === p ? " on" : ""}" role="menuitemradio" aria-checked="${k === p}" data-set-theme="${k}">${icon(i)}<span>${l}</span>${k === p ? `<small>${icon("check")}</small>` : ""}</button>`).join("")}</div><p class="small muted" style="padding:0 16px 14px">Saved for ${esc(store.get("bims-user", null)?.email || "this browser")}.</p>`;
+    pop.innerHTML = `<div class="pop-h"><b>Appearance</b></div><div style="padding:8px;display:flex;flex-direction:column;gap:4px">${THEMES.map(([k, l, i]) => `<button class="pal-item${k === p ? " on" : ""}" role="menuitemradio" aria-checked="${k === p}" data-set-theme="${k}">${icon(i)}<span>${l}</span>${k === p ? `<small>${icon("check")}</small>` : ""}</button>`).join("")}</div><p class="small muted" style="padding:0 16px 14px">Saved in this browser only.</p>`;
     host.appendChild(pop); b.setAttribute("aria-expanded", "true"); paint();
     pop.querySelector(".pal-item.on")?.focus();
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll(".theme-pop").forEach((x) => x.remove()); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    const pop = document.querySelector(".theme-pop");
+    if (pop) closeThemeMenu(pop)?.focus({ preventScroll: true });
+  });
 
   /* ---------- Custom dropdowns ----------
      Every <select class="input"> is upgraded automatically (also ones added later,
@@ -92,6 +139,7 @@
      "required" checks and change events keep working exactly as before. */
   function enhanceSelect(sel) {
     if (sel.dataset.cs || sel.multiple) return;
+    const wasFocused = document.activeElement === sel;
     sel.dataset.cs = "1";
     const wrap = document.createElement("span");
     wrap.className = "cs " + [...sel.classList].filter((c) => c !== "input").join(" ");
@@ -110,80 +158,237 @@
     wrap.insertBefore(btn, sel);
     if (lab) lab.addEventListener("click", (e) => { e.preventDefault(); btn.focus(); });
     const sync = () => { const o = sel.options[sel.selectedIndex]; const ph = !o || o.value === "" && /^Select|: all$/.test(o.text) && o.text.startsWith("Select"); btn.innerHTML = `<span class="cs-val${ph ? " ph" : ""}">${esc(o ? o.text : "Select…")}</span><span class="cs-chev">${icon("chevron-down")}</span>`; paint(); };
-    sync();
-    sel.addEventListener("change", sync);
-    sel.addEventListener("cs-sync", sync); // value set from code (no change event)
-    sel.addEventListener("focus", () => btn.focus());
-    btn.addEventListener("click", () => (wrap.classList.contains("open") ? closeMenu() : openMenu(wrap, sel, btn, sync)));
-    btn.addEventListener("keydown", (e) => { if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) { e.preventDefault(); openMenu(wrap, sel, btn, sync); } });
+
+    sel.setAttribute("aria-hidden", "true");
+    const syncSelection = () => {
+      sync();
+      const selected = sel.options[sel.selectedIndex];
+      btn.setAttribute("aria-description", selected?.text || "");
+      btn.title=selected?.text||sel.title||"";
+      if (openCS?.btn === btn) closeMenu(true);
+    };
+    syncSelection();
+    sel.addEventListener("change", syncSelection);
+    sel.addEventListener("bims:sync", syncSelection);
+    sel.addEventListener("cs-sync", syncSelection);
+    sel.addEventListener("focus", () => btn.focus({ preventScroll: true }));
+    btn.addEventListener("click", () => {
+      if (openCS?.btn === btn) closeMenu(true);
+      else openMenu(wrap, sel, btn);
+    });
+    btn.addEventListener("keydown", e => {
+      if (!["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) return;
+      e.preventDefault();
+      openMenu(wrap, sel, btn, true);
+    });
+    if (wasFocused) btn.focus({ preventScroll: true });
   }
+
   let openCS = null;
-  function closeMenu(refocus) {
+  let listboxId = 0;
+
+  function closeMenu(refocus = false) {
     if (!openCS) return;
-    const { wrap, btn, menu, bg } = openCS;
-    menu.remove(); bg && bg.remove();
-    wrap.classList.remove("open"); btn.setAttribute("aria-expanded", "false");
+    const { wrap, btn, menu, backdrop } = openCS;
     openCS = null;
-    if (refocus) btn.focus();
+    wrap.classList.remove("open");
+    btn.setAttribute("aria-expanded", "false");
+    btn.removeAttribute("aria-controls");
+    if (refocus && btn.isConnected) btn.focus({ preventScroll: true });
+    menu.remove();
+    backdrop?.remove();
   }
-  function openMenu(wrap, sel, btn, sync) {
+
+  function openMenu(wrap, sel, btn, keyboard = false) {
+    if (sel.matches(":disabled") || openCS?.btn === btn) return;
     closeMenu();
-    const opts = [...sel.options].map((o, i) => ({ i, t: o.text, v: o.value, ph: o.value === "" && o.text.startsWith("Select"), g: o.parentElement.tagName === "OPTGROUP" ? o.parentElement.label : "" }));
+    const options = [...sel.options].map((option, index) => ({
+      index, text: option.text, disabled: option.matches(":disabled"),
+      placeholder: option.value === "" && option.text.startsWith("Select"),
+      group: option.parentElement.tagName === "OPTGROUP" ? option.parentElement.label : ""
+    }));
     const sheet = innerWidth <= 600;
+    const id = "cs-list-" + ++listboxId;
+    const label = btn.getAttribute("aria-label");
     const menu = document.createElement("div");
     menu.className = "cs-menu" + (sheet ? " sheet" : "");
-    menu.setAttribute("role", "listbox");
-    const many = opts.length > 8;
-    menu.innerHTML = `<div class="cs-head">${esc(btn.getAttribute("aria-label"))}</div>${many ? `<div class="cs-search"><div class="input-icon">${icon("search")}<input class="input" placeholder="Type to filter…" aria-label="Filter options"></div></div>` : ""}<div class="cs-list"></div>`;
-    document.body.appendChild(menu);
-    let bg = null;
-    if (sheet) { bg = document.createElement("div"); bg.className = "cs-sheet-bg"; bg.onclick = () => closeMenu(true); document.body.insertBefore(bg, menu); }
+    menu.innerHTML = `<div class="cs-head" aria-hidden="true">${esc(label)}</div>
+      ${options.length > 8 ? `<div class="cs-search"><div class="input-icon">${icon("search")}<input class="input" placeholder="Type to filter\u2026" aria-label="Filter options" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="${id}"></div></div>` : ""}
+      <div class="cs-list" id="${id}" role="listbox" aria-label="${esc(label)}" tabindex="-1"></div>`;
     const list = menu.querySelector(".cs-list");
-    let shown = opts, hi = Math.max(0, opts.findIndex((o) => o.i === sel.selectedIndex));
-    const draw = () => {
-      list.innerHTML = shown.length ? shown.map((o, k) => `${o.g && (k === 0 || shown[k - 1].g !== o.g) ? `<div class="cs-group" role="presentation">${esc(o.g)}</div>` : ""}<button type="button" role="option" aria-selected="${o.i === sel.selectedIndex}" class="cs-opt${o.i === sel.selectedIndex ? " sel" : ""}${k === hi ? " hi" : ""}${o.ph ? " ph" : ""}" data-k="${k}"><span class="cs-txt">${esc(o.t)}</span><span class="cs-tick">${icon("check")}</span></button>`).join("") : `<div class="cs-empty">No matches</div>`;
-      paint();
-      const el = list.querySelector(".hi");
-      if (el) { if (el.offsetTop < list.scrollTop) list.scrollTop = el.offsetTop - 6; else if (el.offsetTop + el.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = el.offsetTop + el.offsetHeight - list.clientHeight + 6; }
-    };
-    if (!sheet) {
-      const r = btn.getBoundingClientRect(), w = Math.max(r.width, 220), below = innerHeight - r.bottom - 12, above = r.top - 12;
-      const up = below < 200 && above > below;
-      menu.style.width = `${Math.min(w, innerWidth - 16)}px`;
-      menu.style.left = `${Math.min(Math.max(8, r.left), innerWidth - Math.min(w, innerWidth - 16) - 8)}px`;
-      menu.style.maxHeight = `${Math.min(360, (up ? above : below))}px`;
-      if (up) { menu.classList.add("up"); menu.style.top = "auto"; menu.style.bottom = `${innerHeight - r.top + 6}px`; } else menu.style.top = `${r.bottom + 6}px`;
-    }
-    draw();
-    wrap.classList.add("open"); btn.setAttribute("aria-expanded", "true");
-    const choose = (o) => { if (sel.selectedIndex !== o.i) { sel.selectedIndex = o.i; sel.dispatchEvent(new Event("change", { bubbles: true })); sel.dispatchEvent(new Event("input", { bubbles: true })); sel.closest(".field")?.classList.remove("invalid"); } sync(); closeMenu(true); };
-    list.addEventListener("click", (e) => { const b = e.target.closest(".cs-opt"); if (b) choose(shown[+b.dataset.k]); });
-    list.addEventListener("mousemove", (e) => { const b = e.target.closest(".cs-opt"); if (b && +b.dataset.k !== hi) { hi = +b.dataset.k; list.querySelectorAll(".cs-opt").forEach((x, k) => x.classList.toggle("hi", k === hi)); } });
     const search = menu.querySelector(".cs-search input");
-    const key = (e) => {
-      if (e.key === "ArrowDown") { hi = Math.min(hi + 1, shown.length - 1); draw(); e.preventDefault(); }
-      else if (e.key === "ArrowUp") { hi = Math.max(hi - 1, 0); draw(); e.preventDefault(); }
-      else if (e.key === "Enter" && shown[hi]) { choose(shown[hi]); e.preventDefault(); }
-      else if (e.key === "Escape" || e.key === "Tab") { closeMenu(e.key === "Escape"); e.stopPropagation(); }
-      else if (!search && e.key.length === 1) { const k = shown.findIndex((o) => o.t.toLowerCase().startsWith(e.key.toLowerCase())); if (k >= 0) { hi = k; draw(); } }
-    };
-    menu.addEventListener("keydown", key);
-    if (search) { search.addEventListener("input", () => { const q = search.value.trim().toLowerCase(); shown = opts.filter((o) => o.t.toLowerCase().includes(q)); hi = 0; draw(); }); if (!sheet) search.focus(); else menu.focus(); }
-    else { menu.tabIndex = -1; menu.focus(); }
-    openCS = { wrap, btn, menu, bg, at: Date.now() };
+    let backdrop;
+    if (sheet) {
+      backdrop = document.createElement("div");
+      backdrop.className = "cs-sheet-bg";
+      backdrop.onclick = () => closeMenu(true);
+      document.body.appendChild(backdrop);
+    }
+    document.body.appendChild(menu);
+
+    let shown = options;
+    let active = null;
+    function highlight(option, scroll = true) {
+      active?.classList.remove("hi");
+      active = option || null;
+      active?.classList.add("hi");
+      for (const control of search ? [list, search] : [list]) {
+        if (active) control.setAttribute("aria-activedescendant", active.id);
+        else control.removeAttribute("aria-activedescendant");
+      }
+      if (!active || !scroll) return;
+      const bounds = active.getBoundingClientRect();
+      const viewport = list.getBoundingClientRect();
+      if (bounds.top < viewport.top) list.scrollTop += bounds.top - viewport.top;
+      else if (bounds.bottom > viewport.bottom) list.scrollTop += bounds.bottom - viewport.bottom;
+    }
+    function renderOptions(preferred) {
+      list.innerHTML = shown.length ? shown.map((option, k) => {
+        const selected = option.index === sel.selectedIndex;
+        const head = option.group && (k === 0 || shown[k - 1].group !== option.group) ? `<div class="cs-group" role="presentation">${esc(option.group)}</div>` : "";
+        return head + `<button type="button" role="option" tabindex="-1" id="${id}-${option.index}" data-index="${option.index}" aria-selected="${selected}"${option.disabled ? ' disabled aria-disabled="true"' : ""} class="cs-opt${selected ? " sel" : ""}${option.placeholder ? " ph" : ""}"><span class="cs-txt">${esc(option.text)}</span><span class="cs-tick">${icon("check")}</span></button>`;
+      }).join("") : '<div class="cs-empty" role="status">No matches</div>';
+      const first = list.querySelector(".cs-opt:not(:disabled)");
+      const initial = preferred == null ? first : list.querySelector(`[data-index="${preferred}"]:not(:disabled)`) || first;
+      list.scrollTop = 0;
+      highlight(initial);
+      paint();
+    }
+    function choose(option) {
+      if (!option || option.disabled || sel.matches(":disabled")) return;
+      const index = Number(option.dataset.index);
+      closeMenu(true);
+      if (sel.selectedIndex === index) return;
+      sel.selectedIndex = index;
+      sel.closest(".field")?.classList.remove("invalid");
+      sel.removeAttribute("aria-invalid");
+      btn.removeAttribute("aria-invalid");
+      btn.removeAttribute("aria-describedby");
+      const scope = sel.closest(".modal, form") || document;
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+      sel.dispatchEvent(new Event("input", { bubbles: true }));
+      // Some dependent forms replace the select as part of their change handler.
+      if (!btn.isConnected && sel.id && document.activeElement === document.body) {
+        const replacement = scope.querySelector("#" + CSS.escape(sel.id));
+        if (replacement?.isConnected && replacement.matches("select.input")) {
+          enhanceSelect(replacement);
+          replacement.closest(".cs")?.querySelector(".cs-btn")?.focus({ preventScroll: true });
+        }
+      }
+    }
+    list.addEventListener("click", e => choose(e.target.closest(".cs-opt")));
+    list.addEventListener("mousemove", e => {
+      const option = e.target.closest(".cs-opt:not(:disabled)");
+      if (option && option !== active) highlight(option, false);
+    });
+    menu.addEventListener("keydown", e => {
+      if (e.isComposing) return;
+      if (e.key === "Tab") {
+        // Restore the trigger before the browser advances in normal tab order.
+        closeMenu(true);
+        e.stopPropagation();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeMenu(true);
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        choose(e.target.closest(".cs-opt") || active);
+      } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
+        if (search === e.target && (e.key === "Home" || e.key === "End")) return;
+        e.preventDefault();
+        const enabled = [...list.querySelectorAll(".cs-opt:not(:disabled)")];
+        const current = enabled.indexOf(active);
+        const next = e.key === "Home" ? 0 : e.key === "End" ? enabled.length - 1
+          : e.key === "ArrowDown" ? Math.min(current + 1, enabled.length - 1) : Math.max(current - 1, 0);
+        highlight(enabled[next]);
+      } else if (!search && e.key.length === 1) {
+        const found = options.find(o => !o.disabled && o.text.toLowerCase().startsWith(e.key.toLowerCase()));
+        if (found) highlight(list.querySelector(`[data-index="${found.index}"]`));
+      }
+    });
+    search?.addEventListener("input", () => {
+      const query = search.value.trim().toLowerCase();
+      shown = options.filter(option => option.text.toLowerCase().includes(query));
+      renderOptions();
+    });
+
+    openCS = { wrap, btn, menu, backdrop, sheet };
+    wrap.classList.add("open");
+    btn.setAttribute("aria-expanded", "true");
+    btn.setAttribute("aria-controls", id);
+    positionDropdown();
+    if (!openCS) return;
+    renderOptions(sel.selectedIndex);
+    (search && (!sheet || keyboard) ? search : list).focus({ preventScroll: true });
   }
-  document.addEventListener("pointerdown", (e) => { if (openCS && !openCS.menu.contains(e.target) && !openCS.wrap.contains(e.target) && !(openCS.bg && openCS.bg.contains(e.target))) closeMenu(); }, true);
-  addEventListener("resize", () => { if (openCS && !openCS.bg) closeMenu(); });
-  document.addEventListener("scroll", (e) => { if (openCS && !openCS.bg && Date.now() - openCS.at > 250 && !openCS.menu.contains(e.target)) closeMenu(); }, true);
+
+  function positionDropdown(scrollRoot) {
+    if (!openCS) return;
+    const { btn, menu, sheet } = openCS;
+    if (!btn.isConnected || (innerWidth <= 600) !== sheet) {
+      closeMenu(true);
+      return;
+    }
+    const visual = window.visualViewport;
+    const top = visual?.offsetTop ?? 0, left = visual?.offsetLeft ?? 0;
+    const bottom = top + (visual?.height ?? innerHeight);
+    const right = left + (visual?.width ?? innerWidth);
+    if (sheet) {
+      menu.style.setProperty("--sheet-bottom", Math.max(0, innerHeight - bottom) + "px");
+      menu.style.setProperty("--sheet-height", (bottom - top) * .7 + "px");
+      return;
+    }
+
+    const rect = btn.getBoundingClientRect();
+    const clip = (scrollRoot?.nodeType === 1 ? scrollRoot : btn.closest(".modal-b"))?.getBoundingClientRect();
+    if (rect.bottom <= Math.max(top, clip?.top ?? top) || rect.top >= Math.min(bottom, clip?.bottom ?? bottom)) {
+      closeMenu();
+      return;
+    }
+    const width = Math.min(Math.max(rect.width, 220), right - left - 16);
+    const below = bottom - Math.max(rect.bottom, top) - 12;
+    const above = Math.min(rect.top, bottom) - top - 12;
+    const up = below < 200 && above > below;
+    if (Math.max(above, below) < 55) {
+      closeMenu(true);
+      return;
+    }
+    menu.classList.toggle("up", up);
+    menu.style.width = width + "px";
+    menu.style.left = Math.min(Math.max(left + 8, rect.left), right - width - 8) + "px";
+    menu.style.maxHeight = Math.min(360, up ? above : below) + "px";
+    menu.style.top = up ? "auto" : Math.max(rect.bottom, top) + 6 + "px";
+    menu.style.bottom = up ? innerHeight - Math.min(rect.top, bottom) + 6 + "px" : "auto";
+  }
+
+  document.addEventListener("pointerdown", e => {
+    if (openCS && !openCS.menu.contains(e.target) && !openCS.wrap.contains(e.target) && e.target !== openCS.backdrop) closeMenu();
+  }, true);
+  document.addEventListener("focusin", e => {
+    if (openCS && !openCS.menu.contains(e.target) && !openCS.wrap.contains(e.target)) closeMenu();
+  });
+  addEventListener("resize", () => positionDropdown());
+  window.visualViewport?.addEventListener("resize", () => positionDropdown());
+  window.visualViewport?.addEventListener("scroll", () => positionDropdown());
+  document.addEventListener("scroll", e => {
+    if (openCS && !openCS.sheet && e.target.contains?.(openCS.btn)) positionDropdown(e.target);
+  }, true);
   const enhanceAll = (root = document) => root.querySelectorAll && root.querySelectorAll("select.input:not([data-cs])").forEach(enhanceSelect);
-  new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => { if (n.nodeType === 1) { if (n.matches?.("select.input")) enhanceSelect(n); else enhanceAll(n); } }))).observe(document.documentElement, { childList: true, subtree: true });
+  new MutationObserver(records => {
+    if (openCS && !openCS.btn.isConnected) closeMenu();
+    for (const record of records) for (const node of record.addedNodes) {
+      if (node.nodeType !== 1) continue;
+      if (node.matches?.("select.input")) enhanceSelect(node);
+      else enhanceAll(node);
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true });
   enhanceAll();
 
   /* ---------- Pointer spotlight + gentle 3D tilt on cards ---------- */
-  const TILT = ".stat,.qa,.stage,.svc .item,.qk";
+  const TILT = ".stat,.qa,.stage,.svc .item";
   if (matchMedia("(hover:hover) and (pointer:fine)").matches && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     document.addEventListener("pointermove", (e) => {
-      if (document.documentElement.dataset.motion === "reduce") return;
       const el = e.target.closest?.(TILT); if (!el) return;
       const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
       el.style.setProperty("--mx", `${x * 100}%`); el.style.setProperty("--my", `${y * 100}%`);
@@ -218,79 +423,91 @@
   const seal = (cls = "seal") => `<img class="${cls}" src="assets/img/seal-256.png" srcset="assets/img/seal-128.png 128w, assets/img/seal-256.png 256w, assets/img/seal-512.png 512w" sizes="64px" alt="" aria-hidden="true" draggable="false">`;
 
   /* ---------- Roles & permissions (RBAC demo) ---------- */
+  const censusEncoding = ['census-add','census-edit'];
+  const censusReview = ['census-review','census-report'];
+  const censusManagement = ['census-manage','census-control-public','census-control-internal','census-audit'];
+  const supportingDocumentReview = ['view-supporting-documents','verify-supporting-documents'];
   const ROLES = {
-    admin: { label: "Barangay Admin", perms: ["dashboard", "residents", "voters", "households", "properties", "businesses", "farmers", "special", "census", "life-events", "documents", "blotter", "reports", "users", "audit", "system", "sensitive", "edit", "approve"] },
-    secretary: { label: "Secretary", perms: ["dashboard", "residents", "voters", "households", "properties", "businesses", "farmers", "special", "census", "life-events", "documents", "blotter", "reports", "sensitive", "edit", "approve"] },
-    staff: { label: "Staff", perms: ["dashboard", "residents", "voters", "households", "properties", "businesses", "farmers", "census", "life-events", "documents", "edit"] },
+    super: { label: "System Administrator", perms: ["download-supporting-documents", ...supportingDocumentReview, ...censusEncoding, ...censusReview, ...censusManagement, "census-finalize", "census-reopen", "census-correct", "dashboard", "residents", "voters", "households", "families", "puroks", "properties", "businesses", "farmers", "special", "census", "life-events", "documents", "reports", "users", "audit", "system", "sensitive", "edit", "approve", "review-resident", "duplicates", "migration"] },
+    admin: { label: "Barangay Admin", perms: [...supportingDocumentReview, ...censusEncoding, ...censusReview, ...censusManagement, "dashboard", "residents", "voters", "households", "families", "puroks", "properties", "businesses", "farmers", "special", "census", "life-events", "documents", "reports", "users", "audit", "system", "sensitive", "edit", "approve", "review-resident", "duplicates", "migration"] },
+    secretary: { label: "Secretary", perms: [...supportingDocumentReview, ...censusEncoding, ...censusReview, "dashboard", "residents", "voters", "households", "families", "puroks", "properties", "businesses", "farmers", "special", "census", "life-events", "documents", "reports", "sensitive", "edit", "approve", "review-resident", "duplicates", "migration"] },
+    staff: { label: "Staff", perms: [...censusEncoding, "dashboard", "residents", "voters", "households", "families", "puroks", "properties", "businesses", "farmers", "census", "life-events", "documents", "edit"] },
     official: { label: "Official", perms: ["dashboard", "reports"] },
   };
-  /* ---------- Signed-in user ----------
-     login.html stores the email that was used to sign in. If it belongs to a
-     personnel account, that account's name, role and barangay are used.
-     Otherwise no name is shown — only the role. (Backend: replace with the
-     real session from the server.) */
-  const ROLE_OF = { Administrator: "admin", Secretary: "secretary", Staff: "staff", Official: "official" };
-  const session = store.get("bims-user", null);
-  const account = session && session.email ? D.users.find((u) => u.email.toLowerCase() === session.email.toLowerCase() && u.status === "Active") : null;
-  // The role is the one chosen at sign-in (any email works for now); there is no role switcher inside the system.
-  let role = session && session.role ? session.role : account ? ROLE_OF[account.role] : "staff";
-  if (!ROLES[role]) role = "staff";
-  const can = (p) => ROLES[role].perms.includes(p);
+  const session = initialSession.session;
+  const accountRole = (account) => account.roleKey || ({ Administrator: "admin", Secretary: "secretary", Official: "official" }[account.role] || "staff");
+  const account = session?.accountId ? D.users.find(u => u.id === session.accountId && u.status === "Active") : null;
+  const role = session?.accountId ? (account ? accountRole(account) : "") : session?.role || "";
+  const usableSession = () => Boolean(session && Object.hasOwn(ROLES, role) &&
+    (!session.accountId || account?.status === "Active" && accountRole(account) === role));
+  const can = (p) => {
+    if (!usableSession() || ["blotter", "voters", "farmers", "special"].includes(p)) return false;
+    const perm = p === "submissions" ? "residents" : p;
+    return (account?.permissions || ROLES[role].perms).includes(perm);
+  };
+  // Name shown in the workspace: the individual account, else the sign-in email (prototype), else the role.
   const nameFromEmail = (e) => (e || "").split("@")[0].split(/[._\-\s]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase()).join(" ");
-  const me = { name: account ? account.name : nameFromEmail(session?.email), email: session?.email || "", barangay: account && account.barangay !== "All barangays" ? account.barangay : "" };
+  const me = { name: account?.name || nameFromEmail(session?.email), email: account?.email || session?.email || "", barangay: "" };
   // Each user can edit their own profile in Settings (saved on this device; backend: save to the user record).
-  const profKey = () => `bims-profile:${(me.email || "guest").toLowerCase()}`;
+  const profKey = () => `bims-profile:${(me.email || account?.id || role || "guest").toLowerCase()}`;
   const prof = store.get(profKey(), {}) || {};
   if (prof.name) me.name = prof.name;
   Object.assign(me, { photo: prof.photo || "", position: prof.position || "", phone: prof.phone || "", nickname: prof.nickname || "" });
-  // Redraw every avatar of the signed-in user on the page (top bar, sidebar, greeting…).
-  const refreshMe = () => document.querySelectorAll("[data-me-av]").forEach((a) => { a.innerHTML = me.photo ? `<img src="${me.photo}" alt="">` : initials(me.name); });
+  if (!me.name) me.name = ROLES[role]?.label || "";
+  // Redraw every avatar and name of the signed-in user on the page (top bar, sidebar, greeting…).
+  const refreshMe = () => {
+    document.querySelectorAll("[data-me-av]").forEach((a) => { a.innerHTML = me.photo ? `<img src="${me.photo}" alt="">` : esc(initials(me.name)); });
+    document.querySelectorAll("[data-me-name]").forEach((a) => { a.textContent = me.name; });
+    document.querySelectorAll("[data-me-nick]").forEach((a) => { a.textContent = me.nickname || String(me.name).split(" ")[0]; });
+  };
   const saveProf = (patch) => { const p = { ...(store.get(profKey(), {}) || {}), ...patch }; try { localStorage.setItem(profKey(), JSON.stringify(p)); return true; } catch { return false; } };
-  const meAvatar = (cls = "") => `<span class="avatar ${cls}" data-me-av>${me.photo ? `<img src="${me.photo}" alt="">` : initials(me.name)}</span>`;
-  const meName = () => me.name || (me.email ? me.email : ROLES[role].label);
+  const meAvatar = (cls = "") => `<span class="avatar ${cls}" data-me-av>${me.photo ? `<img src="${me.photo}" alt="">` : esc(initials(me.name))}</span>`;
+  const meName = () => me.name || ROLES[role]?.label || "Public form";
 
   /* ---------- Barangay scope ----------
-     The system serves Barangay Southern Davao only, so every account works
-     within that one barangay. */
-  const HOME_BRGY = me.barangay || "Southern Davao";
-  let scope = HOME_BRGY;
-  if (scope !== "All" && !D.BARANGAYS.some((b) => b.name === scope)) scope = "All";
-  const multi = scope === "All";
-  if (!multi) ["residents", "households", "properties", "rentals", "businesses", "farmers", "census", "lifeEvents", "documents", "incidents", "users"].forEach((k) => (D[k] = D[k].filter((x) => x.barangay === scope)));
-  const brgyName = multi ? "Panabo City" : `Barangay ${scope}`;
-  const brgyCol = () => (multi ? [{ k: "barangay", l: "Barangay", r: (x) => `<span class="badge b-blue plain">${esc(x.barangay.replace(" (Poblacion)", ""))}</span>` }] : []);
-  const brgyFilter = () => (multi ? [{ k: "barangay", l: "Barangay", o: D.BARANGAYS.map((b) => b.name) }] : []);
-  const setScope = (b) => { store.set("bims-brgy", b); location.reload(); };
+     One deployment is configured for one barangay. Cross-barangay views
+     require a separately approved architecture and are not enabled here. */
+  const HOME_BRGY = D.BARANGAY.name;
+  // One isolated barangay per deployment. A future barangay re-use gets its
+  // own configuration and database; this interface never switches tenants.
+  const scope = HOME_BRGY;
+  const multi = false;
+  ["residents", "households", "families", "puroks", "properties", "rentals", "businesses", "farmers", "census", "lifeEvents", "documents", "incidents", "users"].forEach((k) => {
+    if (Array.isArray(D[k])) D[k] = D[k].filter((x) => x.barangay === scope);
+  });
+  const brgyName = `Barangay ${scope}`;
+  const brgyCol = () => [];
+  const brgyFilter = () => [];
+  const setScope = () => false;
 
   const NAV = [
-    { group: "", items: [{ k: "dashboard", t: "Dashboard", i: "layout-dashboard", href: "dashboard.html" }] },
-    { group: "Records", items: [
-      { k: "residents", t: "Residents", i: "users", href: "residents.html" },
-      { k: "households", t: "Households & families", i: "home", href: "households.html" },
-      { k: "voters", t: "Voter information", i: "vote", href: "voters.html" },
-      { k: "properties", t: "Properties & rentals", i: "building-2", href: "properties.html" },
-      { k: "businesses", t: "Businesses", i: "store", href: "businesses.html" },
-      { k: "farmers", t: "Farmers & agriculture", i: "sprout", href: "farmers.html" },
-      { k: "special", t: "PWD & special groups", i: "accessibility", href: "special-population.html" },
-    ] },
-    { group: "Services", items: [
-      { k: "documents", t: "Document requests", i: "file-text", href: "documents.html", count: () => D.documents.filter((d) => ["Submitted", "Under Review"].includes(d.status)).length },
-      { k: "census", t: "Census", i: "clipboard-list", href: "census.html" },
-      { k: "life-events", t: "Life events", i: "calendar-heart", href: "life-events.html", count: () => D.lifeEvents.filter((e) => ["Submitted", "Under Review"].includes(e.status)).length },
-      { k: "blotter", t: "Incidents & blotter", i: "notebook-pen", href: "blotter.html" },
-    ] },
-    { group: "Insights", items: [{ k: "reports", t: "Reports & analytics", i: "chart-column", href: "reports.html" }] },
-    { group: "Administration", items: [
-      { k: "users", t: "Users & roles", i: "user-cog", href: "users.html" },
-      { k: "audit", t: "Security & audit log", i: "shield-check", href: "audit.html" },
-      { k: "system", t: "System, backup & sync", i: "server-cog", href: "system.html" },
-    ] },
+    {group:"",items:[{k:"dashboard",t:"Dashboard",i:"layout-dashboard",href:"dashboard.html"}]},
+    {group:"Resident Management",items:[
+      {k:"residents",t:"Resident Records",i:"users",href:"residents.html"},
+      {k:"submissions",t:"Resident Submissions",i:"clipboard-list",href:"submissions.html"},
+      {k:"duplicates",t:"Duplicate Review",i:"copy",href:"duplicates.html"},
+      {k:"life-events",t:"Life Events",i:"calendar-heart",href:"life-events.html"}]},
+    {group:"Community Records",items:[
+      {k:"households",t:"Households",i:"home",href:"households.html"},
+      {k:"families",t:"Families",i:"users",href:"families.html"},
+      {k:"properties",t:"Dwellings & Occupancy",i:"building-2",href:"properties.html"},
+      {k:"puroks",t:"Puroks",i:"map-pin",href:"puroks.html"},
+      {k:"businesses",t:"Businesses",i:"store",href:"businesses.html"}]},
+    {group:"Census & Services",items:[
+      {k:"census",t:"Census",i:"clipboard-list",href:"census.html"},
+      {k:"documents",t:"Documents",i:"file-text",href:"documents.html"},
+      {k:"reports",t:"Reports",i:"chart-column",href:"reports.html"}]},
+    {group:"Administration",items:[
+      {k:"migration",t:"Record Migration",i:"database-backup",href:"migration.html"},
+      {k:"users",t:"Users & Permissions",i:"user-cog",href:"users.html"},
+      {k:"audit",t:"Audit Logs",i:"shield-check",href:"audit.html"},
+      {k:"system",t:"System Settings",i:"server-cog",href:"system.html"}]}
   ];
 
   /* ---------- Status → badge colour ---------- */
   const TONE = {
     green: ["Verified", "Registered", "Active", "Approved", "Issued", "Released", "Ready for Pickup", "Paid", "Exempt", "Operating", "Resolved", "Completed", "Current", "Success", "Synced", "Good Condition", "Owner-Occupied", "Valid", "Farmer", "Closed"],
-    gold: ["Pending Verification", "Pending", "Under Review", "Submitted", "Unpaid", "Simulated", "Unverified", "Needs Minor Repair", "For Mediation", "Ongoing", "Temporarily Closed", "Mediation Scheduled", "Recorded", "Warning", "Shared"],
+    gold: ["Pending Review", "On Hold", "Unpaid", "Pending Verification", "Pending", "Under Review", "Submitted", "Unverified", "Needs Minor Repair", "For Mediation", "Ongoing", "Temporarily Closed", "Mediation Scheduled", "Recorded", "Warning", "Shared"],
     red: ["Rejected", "Cancelled", "Deceased", "Unsafe / Needs Inspection", "Poor Condition", "Blocked", "Denied", "Conflict", "Locked", "Permanently Closed", "Error", "Revoked", "Security"],
     orange: ["Needs Correction", "Needs Major Repair", "Referred", "Inactive"],
     blue: ["Transferred", "Rented", "Online", "Preparing Document", "Former", "Family-Owned", "Walk-in"],
@@ -303,8 +520,35 @@
 
   /* ---------- Shell ---------- */
   function shell(o) {
-    if (!session || !session.email) { location.replace("login.html"); return null; } // staff pages need someone signed in
-    document.title = o.page === "dashboard" ? `Barangay Information Management System` : `${o.tabTitle || o.title} · Barangay Information Management System`; // the browser tab always names the system (never the greeting)
+    let redirecting = false;
+    function checkSession(touch = false) {
+      if (redirecting) return false;
+      const current = access.read();
+      if (current.status === "active" && current.session.token === session?.token && usableSession()) {
+        if (touch) access.touch(current.session);
+        return true;
+      }
+      const reason = current.status === "expired" || initialSession.status === "expired" ? "expired"
+        : current.session?.token === session?.token && current.session ? "unavailable" : "required";
+      if (reason === "unavailable") access.end();
+      redirecting = true;
+      document.body.replaceChildren();
+      const next = location.pathname.split("/").pop() + location.search + location.hash;
+      location.replace(access.login(reason, next));
+      return false;
+    }
+    if (!checkSession(true)) return null;
+    // Recheck cached pages after Back and prevent an expired session from acting.
+    window.addEventListener("pageshow", () => checkSession());
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) checkSession(); });
+    for (const event of ["click", "submit", "keydown"]) {
+      document.addEventListener(event, e => {
+        if (!checkSession(true)) { e.preventDefault(); e.stopImmediatePropagation(); }
+      }, true);
+    }
+    setInterval(checkSession, 10000);
+
+    document.title = o.page === "dashboard" ? "Barangay Information Management System" : `${o.tabTitle || o.title} · Barangay Information Management System`; // the browser tab always names the system (never the greeting)
     const R = ROLES[role];
     const allowed = can(o.page);
     const navHTML = NAV.map((g) => {
@@ -317,11 +561,11 @@
     <a class="sr-only" href="#content">Skip to content</a>
     <div class="app">
       <aside class="side" id="side" aria-label="Main navigation">
-        <a class="brand" href="dashboard.html">${seal()}<span><b>${esc(brgyName)}</b><small>BIMS · Panabo City</small></span></a>
+        <a class="brand" href="dashboard.html">${seal()}<span><b>${esc(brgyName)}</b><small>BIMS · ${esc(D.BARANGAY.city || "")}</small></span></a>
         <nav class="nav">${navHTML}</nav>
         <div class="side-waves">${waves("side")}</div>
         <div class="side-foot">
-          <div class="side-user">${meAvatar()}<span style="flex:1"><b>${esc(me.name)}</b><small>${R.label}</small></span><a class="btn ghost sm icon" style="color:inherit" href="login.html" title="Sign out" aria-label="Sign out">${icon("log-out")}</a></div>
+          <div class="side-user">${meAvatar()}<span style="flex:1;min-width:0"><b data-me-name>${esc(me.name)}</b><small>${esc(R.label)}</small></span><button class="btn ghost sm icon" style="color:inherit" type="button" id="staffLogout" title="Log out" aria-label="Log out">${icon("log-out")}</button></div>
         </div>
       </aside>
       <div class="scrim" id="scrim"></div>
@@ -330,7 +574,7 @@
           <button class="btn ghost icon menu-btn" id="menuBtn" aria-label="Open navigation">${icon("menu")}</button>
           <button class="search-trigger" id="searchBtn" aria-label="Search">${icon("search")}<span>Search residents, requests, pages…</span><kbd class="kbd">Ctrl K</kbd></button>
           <div class="top-right">
-            <div class="who" title="Signed in as ${esc(me.name)} (${esc(R.label)})">${meAvatar()}<span class="who-txt"><b>${esc(me.name)}</b><small>${esc(R.label)}</small></span></div>
+            <div class="who" title="Signed in as ${esc(me.name)} (${esc(R.label)})">${meAvatar()}<span class="who-txt"><b data-me-name>${esc(me.name)}</b><small>${esc(R.label)}</small></span></div>
             <button class="btn ghost icon icon-btn set-btn${offline ? " is-off" : ""}" id="setBtn" aria-label="Settings" title="Settings">${icon("settings")}<span class="pip net-pip"></span></button>
             <div class="rel">
               <button class="btn ghost icon icon-btn" id="bellBtn" aria-label="Notifications" aria-expanded="false">${icon("bell")}<span class="pip"></span></button>
@@ -350,7 +594,7 @@
           </div>
           <div id="page" style="display:contents"></div>
         </main>
-        <footer class="foot"><span>© 2026 ${multi ? "City Government of Panabo" : esc(brgyName) + ", Panabo City"}, Davao del Norte</span><span>Protected under the Data Privacy Act of 2012 (RA 10173) · All access is logged</span></footer>
+        <footer class="foot"><span>© ${new Date().getFullYear()} ${esc(brgyName)}${D.BARANGAY.city ? ", " + esc(D.BARANGAY.city) : ""}${D.BARANGAY.province ? ", " + esc(D.BARANGAY.province) : ""}</span><span>Local workspace · Fictional records only</span></footer>
       </div>
     </div>
     <div class="toasts" id="toasts" aria-live="polite"></div>`;
@@ -359,23 +603,28 @@
     const close = () => document.body.classList.remove("nav-open");
     $("#menuBtn").onclick = () => document.body.classList.add("nav-open");
     $("#scrim").onclick = close;
-    $("#brgySel") && ($("#brgySel").onchange = (e) => setScope(e.target.value));
+    $("#staffLogout").onclick = () => {
+      redirecting = true;
+      access.end();
+      document.body.replaceChildren();
+      location.replace(access.login("logout"));
+    };
     $("#searchBtn").onclick = openPalette;
-    $$("[data-back]").forEach((b) => (b.onclick = () => { const same = document.referrer && new URL(document.referrer, location.href).origin === location.origin && !/login\.html/.test(document.referrer); if (same && history.length > 1) history.back(); else location.href = "dashboard.html"; }));
+    $$("[data-back]").forEach((b) => (b.onclick = () => { const same = document.referrer && new URL(document.referrer, location.href).origin === location.origin && !/(login|staff-test)\.html/.test(document.referrer); if (same && history.length > 1) history.back(); else location.href = "dashboard.html"; }));
     $("#setBtn").onclick = openSettings;
     const reopen = sessionStorage.getItem("bims-reopen-settings");
-    if (reopen) { sessionStorage.removeItem("bims-reopen-settings"); setTimeout(() => { openSettings(); if (reopen === "saved") toast("Profile saved", "Your name and photo are updated across the system."); }, 50); }
+    if (reopen) { sessionStorage.removeItem("bims-reopen-settings"); setTimeout(openSettings, 50); }
     $("#bellBtn").onclick = (e) => { e.stopPropagation(); toggleBell(); };
     document.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); }
       if (e.key === "Escape") close();
     });
-    window.addEventListener("online", () => toast("Back online", "Queued records will sync now."));
-    window.addEventListener("offline", () => toast("You are offline", "Census and registration entries will be saved locally.", "warn"));
+    window.addEventListener("online", () => toast("Browser is back online", "Offline synchronization is unavailable."));
+    window.addEventListener("offline", () => toast("Browser is offline", "Offline submissions are unavailable.", "warn"));
 
     const page = $("#page");
     if (!allowed) {
-      page.innerHTML = `<div class="panel"><div class="empty" style="padding:64px 20px">${icon("shield-x")}<b>Your role can't open this page</b><p style="max-width:52ch">${R.label} accounts don't have permission for ${esc(o.title.toLowerCase())}. Each user only sees the functions their responsibilities need. This attempt was recorded in the audit log.</p><a class="btn primary" href="dashboard.html">Go to dashboard</a></div></div>`;
+      page.innerHTML = `<div class="panel"><div class="empty" style="padding:64px 20px">${icon("shield-x")}<h2>Access denied</h2><p style="max-width:52ch">${R.label} accounts don't have permission for ${esc(o.title.toLowerCase())}. Contact your system administrator if you need access.</p><a class="btn primary" href="dashboard.html">Go to dashboard</a></div></div>`;
       paint();
       return null;
     }
@@ -385,15 +634,14 @@
   /* ---------- Settings ----------
      One place for connection status, appearance, text size, motion and the
      account. Saved per user on this browser (backend: save to the user profile). */
-  const prefKey = () => `bims-prefs:${(store.get("bims-user", null)?.email || "guest").toLowerCase()}`;
+  const prefKey = () => "bims-prefs"; // saved for this browser, like the theme
   const prefs = () => store.get(prefKey(), {}) || {};
   const setPref = (k, v) => { const p = prefs(); p[k] = v; store.set(prefKey(), p); document.documentElement.dataset[k] = v; };
 
   function setOffline(off) {
     store.set("bims-offline", off);
     $("#setBtn")?.classList.toggle("is-off", off);
-    off ? toast("Offline mode", "New census and registration entries are saved on this device and queued.", "warn")
-        : toast("Back online · 2 records synced", "Synchronization results were logged.");
+    toast("Connection mode changed", "Offline synchronization is unavailable in this prototype.", "warn");
   }
 
   /* Crop and zoom a picture before it becomes the profile photo. */
@@ -494,7 +742,7 @@
     const p = prefs();
     const off = store.get("bims-offline", false);
     const m = modal({
-      title: "Settings", sub: "Saved for this account on this device.", drawer: true,
+      title: "Settings", sub: "Saved in this browser.", drawer: true,
       body: `
         <section class="set-sec"><h3>${icon("user-round")}Profile</h3>
           <div class="set-acct"><span id="pfAv">${meAvatar("lg")}</span><span style="display:flex;flex-direction:column;gap:6px;min-width:0"><span class="badge blue" style="align-self:flex-start">${esc(ROLES[role].label)}</span><span style="display:flex;gap:8px;flex-wrap:wrap"><label class="btn sm" for="pfPhoto">${icon("upload")}Upload from device</label><button type="button" class="btn sm" id="pfCam">${icon("camera")}Take a photo</button><button type="button" class="btn ghost sm" id="pfRm"${me.photo ? "" : " hidden"}>Remove</button></span><small class="muted set-hint">JPG, PNG, WebP or HEIC, up to 10 MB. You can also drag a picture onto your photo.</small><input type="file" id="pfPhoto" accept="image/*" hidden><input type="file" id="pfCapture" accept="image/*" capture="user" hidden></span></div>
@@ -505,7 +753,7 @@
               { n: "pfPos", l: "Position or title", v: me.position, ph: "e.g. Records clerk" },
               { n: "pfPhone", l: "Mobile number", v: me.phone, ph: "09XXXXXXXXX" },
             ])}
-            <div class="field"><label>Email</label><input class="input" value="${esc(me.email)}" disabled><span class="hint">Used to sign in. Ask the Barangay Admin to change it.</span></div>
+            <div class="field"><label>Email</label><input class="input" value="${esc(me.email || "Not set for this test session")}" disabled><span class="hint">Used to sign in. Ask the Barangay Admin to change it.</span></div>
             <button class="btn primary" style="align-self:flex-start">${icon("check")}Save profile</button>
           </form>
         </section>
@@ -519,8 +767,8 @@
         </section>
 
         <section class="set-sec"><h3>${icon("wifi")}Connection</h3>
-          <div class="set-status ${off ? "off" : ""}" id="netState"><span class="dot"></span><span><b>${off ? "Offline" : "Online"}</b><small>${off ? "2 records waiting to sync" : "All records are synced"}</small></span></div>
-          ${sw("offSw", off, "Work offline", "Save census and registration entries on this device, then sync when you're back online.")}
+          <div class="set-status ${off ? "off" : ""}" id="netState"><span class="dot"></span><span><b>${off ? "Offline" : "Online"}</b><small>${off ? "Offline mode selected" : "Online mode selected"}</small></span></div>
+          ${sw("offSw", off, "Work offline", "A display mode only. Offline saving and syncing need the server and are not available yet.")}
         </section>
 
         <section class="set-sec"><h3>${icon("palette")}Appearance</h3>
@@ -536,7 +784,7 @@
         <section class="set-sec"><h3>${icon("info")}About</h3>
           <p class="small muted">BIMS for Barangay Southern Davao, Panabo City · Front-end prototype, version 1.0. Personal information is handled under the Data Privacy Act of 2012 (RA 10173).</p>
         </section>`,
-      foot: `<a class="btn danger" href="login.html">${icon("log-out")}Sign out</a><button class="btn primary" data-close>Done</button>`,
+      foot: `<button type="button" class="btn danger" id="setOut">${icon("log-out")}Sign out</button><button class="btn primary" data-close>Done</button>`,
     });
     m.el.classList.add("settings");
     let photo = me.photo;
@@ -567,24 +815,27 @@
       e.preventDefault(); if (!validate(m.$("#pf"))) return;
       const v = formData(m.$("#pf"));
       if (v.pfPhone && !/^(09|\+639)\d{9}$/.test(v.pfPhone.replace(/[\s-]/g, ""))) { toast("Check the mobile number", "Use 09XXXXXXXXX or +639XXXXXXXXX.", "err"); return; }
-      try { store.set(profKey(), { name: v.pfName.trim(), nickname: v.pfNick.trim(), position: v.pfPos.trim(), phone: v.pfPhone.trim(), photo }); localStorage.getItem(profKey()); } catch {}
-      sessionStorage.setItem("bims-reopen-settings", "saved"); location.reload();
+      const next = { name: v.pfName.trim(), nickname: v.pfNick.trim(), position: v.pfPos.trim(), phone: v.pfPhone.trim(), photo };
+      if (!saveProf(next)) { toast("Couldn't save your profile", "This browser's storage is full or blocked.", "err"); return; }
+      Object.assign(me, next); refreshMe();
+      toast("Profile saved", "Your name and photo are updated across the system.");
     };
     m.$("#pw2").onsubmit = (e) => {
       e.preventDefault(); if (!validate(m.$("#pw2"))) return;
       const v = formData(m.$("#pw2")), msg = m.$("#pwMsg");
       const bad = v.pwNew.length < 8 ? "The new password needs at least 8 characters." : v.pwNew !== v.pwCf ? "The new passwords don't match." : v.pwNew === v.pwCur ? "Choose a password different from your current one." : "";
       if (bad) { msg.innerHTML = `<div class="notice red">${icon("circle-x")}<span>${bad}</span></div>`; paint(); return; }
-      msg.innerHTML = ""; m.$("#pw2").reset(); toast("Password changed", "Use your new password the next time you sign in.");
+      msg.innerHTML = ""; m.$("#pw2").reset(); toast("Password checked", "Saving a new password needs the server. Nothing was stored in this browser.", "warn");
     };
-    m.$$("[name=theme]").forEach((r) => r.onchange = () => { sessionStorage.setItem("bims-reopen-settings", "1"); setTheme(r.value); });
+    m.$$("[name=theme]").forEach((r) => r.onchange = () => setTheme(r.value)); // no reload, so drafts on the page are kept
     m.$$("[name=text]").forEach((r) => r.onchange = () => setPref("text", r.value));
+    m.$("#setOut").onclick = () => { m.close(); $("#staffLogout")?.click(); };
     m.$("#motSw").onchange = (e) => setPref("motion", e.target.checked ? "reduce" : "full");
     m.$("#offSw").onchange = (e) => {
       const o = e.target.checked; setOffline(o);
       const s = m.$("#netState"); s.classList.toggle("off", o);
       s.querySelector("b").textContent = o ? "Offline" : "Online";
-      s.querySelector("small").textContent = o ? "2 records waiting to sync" : "All records are synced";
+      s.querySelector("small").textContent = o ? "Offline mode selected" : "Online mode selected";
     };
   }
 
@@ -594,7 +845,7 @@
     if (ex) { ex.remove(); $("#bellBtn").setAttribute("aria-expanded", "false"); return; }
     const p = document.createElement("div");
     p.className = "pop";
-    p.innerHTML = `<div class="pop-h"><b>Notifications</b><button class="btn ghost sm" id="markRead">Mark all read</button></div><div class="list">${D.notifications.map((n) => `<a class="list-item" href="${n.href}" style="text-decoration:none;color:inherit"><span class="ico">${icon(n.icon)}</span><span class="body">${n.text}<br><small class="muted">${n.when}</small></span></a>`).join("")}</div>`;
+    p.innerHTML = `<div class="pop-h"><b>Notifications</b><button class="btn ghost sm" id="markRead">Mark all read</button></div><div class="list">${D.notifications.filter(n => NAV.some(group => group.items.some(item => item.href === n.href && can(item.k)))).map((n) => `<a class="list-item" href="${n.href}" style="text-decoration:none;color:inherit"><span class="ico">${icon(n.icon)}</span><span class="body">${n.text}<br><small class="muted">${n.when}</small></span></a>`).join("")}</div>`;
     host.appendChild(p);
     $("#bellBtn").setAttribute("aria-expanded", "true");
     paint();
@@ -615,15 +866,19 @@
   }
 
   /* ---------- Modal / drawer ---------- */
-  function modal({ title, sub = "", body = "", foot = "", size = "", drawer = false, onOpen }) {
+  function modal({ title, sub = "", body = "", foot = "", size = "", drawer = false, onOpen, onClose }) {
     const last = document.activeElement;
     const o = document.createElement("div");
     o.className = `overlay${drawer ? " drawer" : ""}`;
     o.innerHTML = `<div class="modal ${size}" role="dialog" aria-modal="true" aria-labelledby="mTitle"><div class="modal-h"><div><h2 id="mTitle">${esc(title)}</h2>${sub ? `<p>${sub}</p>` : ""}</div><button class="btn ghost icon sm" data-close aria-label="Close">${icon("x")}</button></div><div class="modal-b">${body}</div>${foot ? `<div class="modal-f">${foot}</div>` : ""}</div>`;
     document.body.appendChild(o);
     document.body.style.overflow = "hidden";
-    const close = () => { o.remove(); if (!$(".overlay")) document.body.style.overflow = ""; last?.focus?.(); document.removeEventListener("keydown", onKey); };
-    const onKey = (e) => { if (e.key === "Escape") close(); };
+    const close = () => {
+      if(!o.isConnected)return;
+      o.remove(); if (!$(".overlay")) document.body.style.overflow = "";
+      last?.focus?.(); document.removeEventListener("keydown", onKey); onClose?.();
+    };
+    const onKey = (e) => { if (e.key === "Escape" && o === $$(".overlay").at(-1)) close(); };
     document.addEventListener("keydown", onKey);
     o.addEventListener("click", (e) => { if (e.target === o || e.target.closest("[data-close]")) close(); });
     paint();
@@ -635,9 +890,8 @@
   }
   function confirmBox({ title, text, ok = "Confirm", danger = false }) {
     return new Promise((res) => {
-      const m = modal({ title, size: "sm", body: `<p>${text}</p>`, foot: `<button class="btn" data-close>Cancel</button><button class="btn ${danger ? "danger" : "primary"}" id="cOk">${esc(ok)}</button>` });
-      m.$("#cOk").onclick = () => { m.close(); res(true); };
-      m.el.addEventListener("click", (e) => { if (e.target.closest("[data-close]")) res(false); });
+      const m = modal({ title, size: "sm", onClose:()=>res(false), body: `<p>${text}</p>`, foot: `<button class="btn" data-close>Cancel</button><button class="btn ${danger ? "danger" : "primary"}" id="cOk">${esc(ok)}</button>` });
+      m.$("#cOk").onclick = () => { res(true); m.close(); };
     });
   }
 
@@ -647,57 +901,93 @@
     return list.map((f) => {
       if (f.sens && !can("sensitive")) return `<div class="field ${f.span ? "span-" + f.span : ""}"><span class="label">${esc(f.l)}</span>${locked("Restricted to authorized personnel")}</div>`;
       const id = `f_${f.n}`;
-      const lab = `<label for="${id}">${esc(f.l)}${f.req ? '<span class="req" aria-hidden="true">*</span>' : f.optional ? '<span class="opt">optional</span>' : ""}</label>`;
+      const lab = `<label for="${id}">${esc(f.l)}${f.req ? '<span class="req" aria-hidden="true">*</span>' : f.optional && !/\(optional\)/i.test(f.l) ? '<span class="opt">optional</span>' : ""}</label>`;
       let ctl;
       const v = f.v ?? "";
-      if (f.t === "select") ctl = `<select class="input" id="${id}" name="${f.n}"${f.req ? " required" : ""}><option value="">Select…</option>${f.o.map((x) => `<option${x === v ? " selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
+      if (f.t === "multi") {
+        const values = String(v).split("|").filter(Boolean);
+        const choices = f.o.map(choice => `<label class="check" data-multi-option><input type="checkbox" value="${esc(choice)}"${values.includes(choice) ? " checked" : ""}><span>${esc(choice)}</span></label>`).join("");
+        return `<div class="field ${f.span ? "span-" + f.span : ""}"><details class="workflow-multi" data-multi>
+          <summary id="${id}_label">${esc(f.l)} <span class="muted" data-multi-count>${values.length ? values.length + " selected" : "Choose options"}</span></summary>
+          <input type="hidden" id="${id}" name="${f.n}" value="${esc(v)}">
+          ${f.o.length > 8 ? `<input type="search" class="input" aria-label="Search ${esc(f.l)}" data-multi-search placeholder="Search options…">` : ""}
+          <div class="workflow-multi-options" role="group" aria-labelledby="${id}_label">${choices}</div>
+        </details></div>`;
+      }
+      if (f.t === "select") ctl = `<select class="input" id="${id}" name="${f.n}"${f.req ? " required" : ""}><option value="">Select…</option>${f.o.map((x) => `<option${f.labels ? " value=\"" + esc(x) + "\"" : ""}${x === v ? " selected" : ""}>${esc(f.labels && Object.hasOwn(f.labels,x) ? f.labels[x] : x)}</option>`).join("")}</select>`;
       else if (f.t === "textarea") ctl = `<textarea class="input" id="${id}" name="${f.n}" placeholder="${esc(f.ph || "")}"${f.req ? " required" : ""}>${esc(v)}</textarea>`;
       else if (f.t === "chips") return `<div class="field ${f.span ? "span-" + f.span : ""}" role="group" aria-labelledby="${id}_l"><span class="label" id="${id}_l">${esc(f.l)}${f.optional ? '<span class="opt">optional</span>' : ""}</span><div class="chips">${f.o.map((x, i) => `<label class="chip-opt"><input type="radio" name="${f.n}" value="${esc(x)}"${x === v ? " checked" : ""}><span>${esc(x)}</span></label>`).join("")}</div>${f.hint ? `<span class="hint">${f.hint}</span>` : ""}</div>`;
-      else if (f.t === "check") return `<label class="check ${f.span ? "span-" + f.span : ""}"><input type="checkbox" name="${f.n}"${v ? " checked" : ""}><span>${esc(f.l)}</span></label>`;
-      else ctl = `<input class="input" id="${id}" name="${f.n}" type="${f.t || "text"}" value="${esc(v)}" placeholder="${esc(f.ph || "")}"${f.req ? " required" : ""}${f.t === "tel" ? ' inputmode="numeric" pattern="09[0-9]{9}"' : ""}>`;
+      else if (f.t === "check") return `<label class="check ${f.span ? "span-" + f.span : ""}"><input type="checkbox" id="${id}" name="${f.n}"${v ? " checked" : ""}><span>${esc(f.l)}${f.req ? '<span class="req" aria-hidden="true">*</span>' : ""}</span>${f.req ? '<span class="err">This response is required.</span>' : ""}</label>`;
+      else ctl = `<input class="input" id="${id}" name="${f.n}" type="${f.t || "text"}" value="${esc(v)}" placeholder="${esc(f.ph || "")}"${f.req ? " required" : ""}${f.readOnly ? " readonly" : ""}${f.t === "tel" && !f.workflowPhone ? ' inputmode="numeric" pattern="09[0-9]{9}"' : ""}>`;
       return `<div class="field ${f.span ? "span-" + f.span : ""}">${lab}${ctl}${f.hint ? `<span class="hint">${f.hint}</span>` : ""}<span class="err">${esc(f.err || (f.t === "tel" ? "Enter an 11-digit mobile number starting with 09." : "This field is required."))}</span></div>`;
     }).join("");
   }
+  const liveValidation = new WeakSet();
+  const invalidField = el => !el.disabled && (
+    (el.required && !el.value.trim()) || el.validity?.badInput || el.validity?.typeMismatch || el.validity?.patternMismatch
+  );
+  function markField(el, bad, message) {
+    const field = el.closest(".field,.check,.declaration");
+    const error = field?.querySelector(".err");
+    const proxy = el.closest(".cs")?.querySelector(".cs-btn");
+    field?.classList.toggle("invalid", bad);
+    if (message && error) {
+      error.dataset.defaultError ??= error.textContent;
+      error.textContent = message;
+    } else if (!bad && error?.dataset.defaultError) {
+      error.textContent = error.dataset.defaultError;
+    }
+    if (error && el.id) error.id ||= el.id + "_error";
+    for (const input of [el, proxy].filter(Boolean)) {
+      if (!bad && input===proxy) input.removeAttribute("aria-invalid");
+      else input.setAttribute("aria-invalid", String(bad));
+      if (error?.id) {
+        const described = new Set((input.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean));
+        if (bad) described.add(error.id); else described.delete(error.id);
+        if (described.size) input.setAttribute("aria-describedby", [...described].join(" "));
+        else input.removeAttribute("aria-describedby");
+      }
+    }
+  }
   function validate(root) {
-    let ok = true, first = null;
-    $$("[required], input[pattern]", root).forEach((el) => {
-      if (el.disabled) { el.closest(".field")?.classList.remove("invalid"); return; } // hidden/inactive fields are not checked
-      const bad = !!((el.required && !el.value.trim()) || (el.value && el.pattern && !new RegExp(`^${el.pattern}$`).test(el.value))); // boolean, so classList.toggle never flips
-      el.closest(".field")?.classList.toggle("invalid", bad);
-      el.setAttribute("aria-invalid", bad ? "true" : "false");
-      if (bad) { ok = false; first = first || el; }
-    });
+    const inputs = $$("[required], input[pattern], input[type=email]", root);
+    let first = null;
+    for (const el of inputs) {
+      const bad = Boolean(invalidField(el));
+      liveValidation.add(el);
+      markField(el, bad);
+      if (bad) first ||= el;
+    }
     first?.focus();
-    return ok;
+    return !first;
+  }
+  for (const event of ["input", "change", "bims:sync"]) {
+    document.addEventListener(event, ({ target }) => {
+      if (liveValidation.has(target)) markField(target, Boolean(invalidField(target)));
+    }, true);
   }
   const formData = (root) => { const o = {}; $$("input,select,textarea", root).forEach((el) => { if (!el.name) return; if (el.type === "radio") { if (el.checked) o[el.name] = el.value; } else if (el.type === "checkbox") o[el.name] = el.checked; else o[el.name] = el.value; }); return o; };
 
   /* ---------- Stats & bars ---------- */
-  // Small note shown above summary cards when a filter narrows them, e.g. "Showing Purok 3A".
-  const scopeNote = (f, labels = {}) => { const on = Object.entries(f || {}).filter(([, v]) => v); return on.length ? `<div class="scope-note">${icon("filter")}<span>Showing <b>${on.map(([k, v]) => esc(labels[k] ? `${labels[k]}: ${v}` : v)).join(" · ")}</b> only. Choose “all” in the filter to see every record.</span></div>` : ""; };
-  const stat = ({ l, v, i = "users", tone = "", d = "" }) => `<div class="stat ${tone}"><div class="k"><span class="ico">${icon(i)}</span>${esc(l)}</div><div class="v">${typeof v === "number" ? num(v) : esc(v)}</div>${d ? `<div class="d">${d}</div>` : ""}</div>`;
+  function stat({ l, v, i = "users", tone = "", d = "", link }) {
+    const allowed = link && /^[a-z-]+$/.test(link.page) && can(link.page) && (!link.permission || can(link.permission));
+    const params = allowed ? new URLSearchParams(Object.entries(link.query || {}).filter(([, value]) => value !== "" && value != null)).toString() : "";
+    const href = allowed ? link.page + ".html" + (params ? "?" + params : "") + (link.fragment ? "#" + encodeURIComponent(link.fragment) : "") : "";
+    const body = `<div class="k"><span class="ico">${icon(i)}</span><span>${esc(l)}</span>${href ? `<span class="stat-arrow" aria-hidden="true">${icon("chevron-right")}</span>` : ""}</div><div class="v">${typeof v === "number" ? num(v) : esc(v)}</div>${d ? `<div class="d">${d}</div>` : ""}`;
+    return href ? `<a class="stat stat-link ${tone}" href="${esc(href)}">${body}</a>` : `<div class="stat ${tone}">${body}</div>`;
+  }
   const bars = (rows, color = "var(--blue)") => { const max = Math.max(...rows.map((r) => r.v), 1); return `<div class="bars">${rows.map((r) => `<div class="bar-row"><span title="${esc(r.l)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.l)}</span><span class="t"><i data-w="${(r.v / max) * 100}" style="background:${r.c || color}"></i></span><span class="n">${num(r.v)}</span></div>`).join("")}</div>`; };
-  // Compact purok heat grid: all 19 puroks in a few rows instead of a long bar list.
-  // rows: [{ p: "Purok 3A", v: 6 }]. With clickable, tiles carry data-purok for filtering.
-  const purokGrid = (rows, { color = "var(--blue)", clickable = false, on = "", unit = "" } = {}) => {
-    const max = Math.max(...rows.map((r) => r.v), 1), total = rows.reduce((a, r) => a + r.v, 0), top = rows.slice().sort((a, b) => b.v - a.v)[0];
-    return `<div class="pgrid">${rows.map((r) => { const k = r.v / max; const tag = clickable ? "button" : "div"; return `<${tag}${clickable ? ` type="button" data-purok="${esc(r.p)}" aria-pressed="${on === r.p}"` : ""} class="pg-t${on === r.p ? " on" : ""}" title="${esc(r.p)}: ${num(r.v)}${unit ? " " + unit : ""}" style="--k:${(0.08 + k * 0.62).toFixed(2)};--c:${color}"><b>${esc(String(r.p).replace(/^Purok\s*/, ""))}</b><span>${num(r.v)}</span></${tag}>`; }).join("")}</div>
-      <div class="pg-foot"><span>${num(total)} total${top && top.v ? ` · highest: ${esc(top.p)} (${num(top.v)})` : ""}</span><span class="pg-key"><i style="--k:.12;--c:${color}"></i>fewer<i style="--k:.7;--c:${color}"></i>more</span></div>`;
-  };
   const growBars = (root = document) => requestAnimationFrame(() => $$(".bar-row .t i[data-w]", root).forEach((i) => (i.style.width = i.dataset.w + "%")));
   const stackbar = (parts) => { const t = parts.reduce((a, p) => a + p.v, 0) || 1; return `<div class="stackbar" role="img" aria-label="${parts.map((p) => `${p.l} ${p.v}`).join(", ")}">${parts.map((p) => `<i style="width:${(p.v / t) * 100}%;background:${p.c}" title="${esc(p.l)}: ${p.v}"></i>`).join("")}</div><div class="legend" style="margin-top:10px">${parts.map((p) => `<span style="--c:${p.c}">${esc(p.l)} <b style="color:var(--ink)">${num(p.v)}</b></span>`).join("")}</div>`; };
   const countBy = (arr, fn) => arr.reduce((m, x) => { const k = typeof fn === "function" ? fn(x) : x[fn]; m[k] = (m[k] || 0) + 1; return m; }, {});
   const person = (name, sub) => `<div class="person"><span class="avatar blue">${initials(name)}</span><span><b>${esc(name)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></div>`;
-  const shortPurok = (p) => p.split(" ").slice(0, 2).join(" ");
+  const shortPurok = (p) => String(p ?? "—").split(" ").slice(0, 2).join(" ");
 
   /* ---------- Chart.js theme ---------- */
   function chart(canvas, cfg) {
     if (!window.Chart) return null;
-    const ink = cssColor("--muted"), line = cssColor("--line");
     Chart.defaults.font.family = "Instrument Sans, system-ui, sans-serif";
     Chart.defaults.font.size = 12.5;
-    Chart.defaults.color = ink;
-    Chart.defaults.borderColor = line;
     Chart.defaults.plugins.legend.labels.usePointStyle = true;
     Chart.defaults.plugins.legend.labels.boxWidth = 8;
     Chart.defaults.plugins.tooltip.backgroundColor = "#142a1e";
@@ -708,52 +998,253 @@
   }
   function cssColor(v) { const e = document.createElement("span"); e.style.color = `var(${v})`; document.body.appendChild(e); const c = getComputedStyle(e).color; e.remove(); return c; }
   const C = {}, PALETTE = [];
-  // Re-reads the theme colours in place (used when printing/exporting in light colours)
-  const refreshColors = () => { ["navy", "steel", "teal", "amber", "rust", "green", "orange", "grey", "deep"].forEach((k) => (C[k] = cssColor(`--c-${k}`))); PALETTE.splice(0, PALETTE.length, C.navy, C.steel, C.teal, C.amber, C.rust, C.green, C.orange, C.grey); };
+  const paletteNames = ["navy", "steel", "teal", "amber", "rust", "green", "orange", "grey"];
+  const PALETTE_VARS = paletteNames.map(name => `var(--c-${name})`);
+  // Resolve CSS tokens for canvas and the temporary light-theme report export.
+  const refreshColors = () => {
+    for (const name of [...paletteNames, "deep"]) C[name] = cssColor(`--c-${name}`);
+    C.panel = cssColor("--panel");
+    PALETTE.splice(0, PALETTE.length, ...paletteNames.map(name => C[name]));
+    if (window.Chart) {
+      Chart.defaults.color = cssColor("--muted");
+      Chart.defaults.borderColor = cssColor("--line");
+    }
+  };
+  applyTheme();
   refreshColors();
+  systemTheme.addEventListener?.("change", () => {
+    if (appearance === "system") refreshThemeCharts();
+  });
 
   /* ---------- Data table ---------- */
   // cols: [{k, l, r:(row)=>html, sort:true, cls, lead:true, hide:'sm'}]
   function table(mount, o) {
-    const st = { q: "", f: {}, tab: o.tabs ? o.tabs.v || "All" : null, sort: o.sort || null, dir: o.dir || 1, page: 1, size: o.pageSize || 10, rows: o.rows };
+    const st = { q: "", f: {}, tab: o.tabs ? o.tabs.v || "All" : null, sort: o.sort || null, dir: o.dir || 1, page: 1, size: o.pageSize || 10, rows: o.rows, puroks: [], from: "", to: "" };
+    const filters = o.filters || [];
+
+    const puroks = o.puroks || [];
+    const period = o.dateRange;
+    const dateValue = value => /^\d{4}-\d{2}-\d{2}$/.test(value || "") ? value : "";
+    const invalidPeriod = () => st.from && st.to && st.from > st.to;
+
+    if (o.summaryFilters) {
+      const params = new URLSearchParams(location.search);
+      for (const filter of filters) {
+        const value = params.get(filter.k);
+        if (filter.o.includes(value)) st.f[filter.k] = value;
+      }
+      if (o.tabs?.o.includes(params.get(o.tabs.k))) st.tab = params.get(o.tabs.k);
+    }
+    const sortChoices=o.sortChoices||[];
+    const stateKey=o.returnState&&`bims-table:${account?.id||role}:${o.returnState}`;
+    const history=window.history;
+    const saved=stateKey&&history?.state?.[stateKey];
+    if(saved){
+      st.q=typeof saved.q==="string"?saved.q:"";
+      for(const filter of filters) if(filter.o.includes(saved.f?.[filter.k]))st.f[filter.k]=saved.f[filter.k];else delete st.f[filter.k];
+      if(saved.tab==="All"||o.tabs?.o.includes(saved.tab))st.tab=saved.tab;
+      if(o.cols.some(column=>column.k===saved.sort&&column.sort!==false))st.sort=saved.sort;
+      st.dir=saved.dir===-1?-1:1;
+      st.page=Number.isSafeInteger(saved.page)?Math.max(1,saved.page):1;
+      st.puroks=puroks.filter(value=>Array.isArray(saved.puroks)&&saved.puroks.includes(value));
+      if(st.puroks.length)delete st.f.purok;
+      if(period){st.from=dateValue(saved.from);st.to=dateValue(saved.to);}
+    }
+    function remember(){
+      if(!stateKey||!history)return;
+      const value={q:st.q,f:st.f,tab:st.tab,sort:st.sort,dir:st.dir,page:st.page,puroks:st.puroks,from:st.from,to:st.to};
+      if(JSON.stringify(history.state?.[stateKey])!==JSON.stringify(value))history.replaceState({...history.state,[stateKey]:value},"");
+    }
+
+
+    const puroksHTML=puroks.length?'<details class="table-puroks"><summary class="btn">Select multiple puroks</summary>'+
+      '<div class="table-purok-panel"><input type="search" class="input" aria-label="Search puroks" placeholder="Search puroks">'+
+      '<div class="workflow-actions"><button type="button" class="btn sm" data-purok-command="all">Select all</button>'+
+      '<button type="button" class="btn sm" data-purok-command="clear">Clear selection</button></div>'+
+      '<p class="small muted" data-purok-status aria-live="polite"></p><fieldset><legend>Include puroks</legend>'+puroks.map(value=>
+      '<label class="check"><input type="checkbox" data-table-purok value="'+esc(value)+'"'+(st.puroks.includes(value)?' checked':'')+'><span>'+esc(value)+'</span></label>').join('')+
+      '</fieldset></div></details>':'';
+    const datesHTML=period?'<div class="table-dates"><label>'+esc(period.label)+' from <input class="input" type="date" data-table-date="from" value="'+esc(st.from)+'"></label>'+
+      '<label>'+esc(period.label)+' through <input class="input" type="date" data-table-date="to" value="'+esc(st.to)+'"></label><small data-date-issue role="status"></small></div>':'';
+    const sortHTML=sortChoices.length?'<select class="input" aria-label="'+esc(o.sortLabel||'Sort submissions')+'" data-sort-choice>'+sortChoices.map(([key,dir,label])=>'<option value="'+key+':'+dir+'">'+esc(label)+'</option>').join('')+'</select>':'';
     const tabsHTML = o.tabs ? `<div class="tabs" role="tablist">${["All", ...o.tabs.o].map((t) => `<button role="tab" data-tab="${esc(t)}">${esc(t)} <span class="c"></span></button>`).join("")}</div>` : "";
-    mount.innerHTML = `${tabsHTML}<div class="toolbar">${o.search !== false ? `<div class="input-icon">${icon("search")}<input class="input" type="search" placeholder="${esc(o.ph || "Search…")}" aria-label="Search table" data-q></div>` : ""}${(o.filters || []).map((f) => `<select class="input" data-f="${f.k}" aria-label="${esc(f.l)}"><option value="">${esc(f.l)}: all</option>${f.o.map((x) => `<option>${esc(x)}</option>`).join("")}</select>`).join("")}<span class="spacer"></span>${o.tools || ""}</div><div class="table-wrap"><table class="t stack"><thead><tr>${o.cols.map((c) => `<th${c.sort !== false ? ` data-sort="${c.k}"` : ""} class="${c.cls || ""}" scope="col">${esc(c.l)}${c.sort !== false ? `<span class="arr">↕</span>` : ""}</th>`).join("")}</tr></thead><tbody></tbody></table></div><div class="pager"></div>`;
-    const tb = $("tbody", mount), pg = $(".pager", mount);
-    // Dropdown filters (purok, sex, type…) define the "scope". Summary cards and tab counts follow it.
-    const inScope = (r) => { for (const [k, v] of Object.entries(st.f)) if (v && String(r[k]) !== v) return false; return true; };
-    const inSearch = (r) => { if (!st.q) return true; const q = st.q.toLowerCase(); return (o.keys || Object.keys(r)).some((k) => String(r[k] ?? "").toLowerCase().includes(q)); };
+    const scrollRegion = o.scrollLabel ? ` role="region" aria-label="${esc(o.scrollLabel)}" tabindex="0"` : "";
+    mount.innerHTML = `${tabsHTML}<div class="toolbar">${o.search !== false ? `<div class="input-icon">${icon("search")}<input class="input" type="search" placeholder="${esc(o.ph || "Search…")}" aria-label="Search table" data-q></div>` : ""}${filters.map((f) => `<select class="input" data-f="${f.k}" aria-label="${esc(f.l)}"><option value="">${esc(f.l)}: all</option>${f.o.map((x) => `<option${x === st.f[f.k] ? " selected" : ""}>${esc(x)}</option>`).join("")}</select>`).join("")}${puroksHTML}${datesHTML}${sortHTML}<span class="spacer"></span>${o.tools || ""}</div><div class="table-wrap"${scrollRegion}><table class="t${o.keepColumns ? "" : " stack"}"><thead><tr>${o.cols.map((c) => `<th${c.sort !== false ? ` data-sort="${c.k}" tabindex="0" aria-sort="none"` : ""} class="${c.cls || ""}" scope="col">${esc(c.heading || c.l)}${c.sort !== false ? `<span class="arr">↕</span>` : ""}</th>`).join("")}</tr></thead><tbody></tbody></table></div><div class="pager"></div>`;
+    const tb = $("tbody", mount), pg = $(".pager", mount), sortControl = $("[data-sort-choice]", mount);
+    const search=$("[data-q]",mount);
+    if(saved&&search)search.value=st.q;
+    const region = o.scrollLabel ? $('.table-wrap', mount) : null;
+    region?.addEventListener('keydown', event => {
+      if (event.target !== region || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || region.scrollWidth <= region.clientWidth) return;
+      event.preventDefault();
+      region.scrollLeft += event.key === 'ArrowRight' ? 80 : -80;
+    });
+
+    const purokPicker=$(".table-puroks",mount);
+    function updatePurokLabel() {
+      if(!purokPicker)return;
+      $("summary",purokPicker).textContent=st.puroks.length?st.puroks.length+(st.puroks.length===1?" purok selected":" puroks selected"):"Select multiple puroks";
+      $("[data-purok-status]",purokPicker).textContent=st.puroks.length?st.puroks.join(", "):"Use these checkboxes or the single-purok filter.";
+    }
+    if(purokPicker){
+      const anchor=$("summary",purokPicker),searchPuroks=$('input[type="search"]',purokPicker);
+      const checks=$$("[data-table-purok]",purokPicker);
+      purokPicker.addEventListener("toggle",()=>{
+        if(purokPicker.open)searchPuroks.focus({preventScroll:true});
+      });
+      searchPuroks.addEventListener("input",()=>{
+        const query=searchPuroks.value.trim().toLowerCase();
+        for(const check of checks)check.closest("label").hidden=!check.value.toLowerCase().includes(query);
+      });
+      purokPicker.addEventListener("click",event=>{
+        const command=event.target.closest("[data-purok-command]");
+        if(!command)return;
+        for(const check of checks)check.checked=command.dataset.purokCommand==="all";
+        checks[0]?.dispatchEvent(new Event("change",{bubbles:true}));
+      });
+      purokPicker.addEventListener("keydown",event=>{
+        if(event.key!=="Escape"||!purokPicker.open)return;
+        event.preventDefault();event.stopPropagation();purokPicker.open=false;anchor.focus({preventScroll:true});
+      });
+    }
+    let searchTimer,displayed,lastScope=null;
+    // Purok scope: the single purok filter and/or the multi-purok picker. Summary cards
+    // (o.onScope) and tab counts follow it, so choosing a purok updates every count.
+    const purokKey=o.purokKey||"purok";
+    const inPurok=r=>(!st.puroks.length||st.puroks.includes(r[purokKey]))&&(!st.f[purokKey]||String(r[purokKey])===st.f[purokKey]);
+    const selectedPuroks=()=>st.f[purokKey]?[st.f[purokKey]]:[...st.puroks];
     const match = (r) => {
+      if(st.puroks.length&&!st.puroks.includes(r.purok))return false;
+      if(period&&(st.from||st.to)){
+        const date=dateValue(r[period.k]);
+        if(!date||st.from&&date<st.from||st.to&&date>st.to)return false;
+      }
       if (st.tab && st.tab !== "All" && r[o.tabs.k] !== st.tab) return false;
-      return inScope(r) && inSearch(r);
+      for (const { k, test } of filters) {
+        const value = st.f[k];
+        if (value && !(test ? test(r, value) : String(r[k]) === value)) return false;
+      }
+      if (st.q) { const q = st.q; return (o.keys || Object.keys(r)).some((k) => String(r[k] ?? "").toLowerCase().includes(q)); }
+      return true;
     };
+    function filteredRows() {
+      const rows=invalidPeriod()?[]:st.rows.filter(match);
+      if (st.sort) rows.sort((a, b) => { const x = a[st.sort], y = b[st.sort]; return (typeof x === "number" ? x - y : String(x ?? "").localeCompare(String(y ?? ""))) * st.dir; });
+      return rows;
+    }
     function render() {
-      let rows = st.rows.filter(match);
-      if (o.tabs) $$("[data-tab]", mount).forEach((b) => { const t = b.dataset.tab; b.classList.toggle("on", t === st.tab); b.setAttribute("aria-selected", t === st.tab); b.querySelector(".c").textContent = st.rows.filter((r) => inScope(r) && inSearch(r)).filter((r) => t === "All" || r[o.tabs.k] === t).length; });
-      if (st.sort) rows = [...rows].sort((a, b) => { const x = a[st.sort], y = b[st.sort]; return (typeof x === "number" ? x - y : String(x ?? "").localeCompare(String(y ?? ""))) * st.dir; });
+      clearTimeout(searchTimer);searchTimer=undefined;
+      const rows = filteredRows();
+      const scoped = st.rows.filter(inPurok);
+
+      if(o.tabs){
+        for(const b of $$("[data-tab]",mount)){
+          const selected=b.dataset.tab===st.tab;
+          b.classList.toggle("on",selected);b.setAttribute("aria-selected",String(selected));b.tabIndex=selected?0:-1;
+          b.querySelector(".c").textContent=scoped.filter(row=>b.dataset.tab==="All"||row[o.tabs.k]===b.dataset.tab).length;
+          if(selected){
+            const container=b.parentElement,outer=container.getBoundingClientRect(),inner=b.getBoundingClientRect();
+            if(inner.left<outer.left)container.scrollLeft+=inner.left-outer.left;
+            if(inner.right>outer.right)container.scrollLeft+=inner.right-outer.right;
+          }
+        }
+      }
+
       const pages = Math.max(1, Math.ceil(rows.length / st.size));
       st.page = Math.min(st.page, pages);
-      const slice = rows.slice((st.page - 1) * st.size, st.page * st.size);
+      remember();
+      const offset=(st.page-1)*st.size;
+      const slice=rows.slice(offset,offset+st.size);
+      displayed={rows,slice,offset};
+      updatePurokLabel();
+      const dateIssue=$("[data-date-issue]",mount);
+      if(dateIssue)dateIssue.textContent=invalidPeriod()?"The start date must be on or before the end date.":"";
+      const emptyTitle = st.rows.length ? o.noMatchesTitle || "No matching records" : o.emptyTitle || "No records yet";
+      const emptyHint = st.rows.length ? "Try a different search or clear the filters." : o.emptyHint;
       tb.innerHTML = slice.length ? slice.map((r, i) => `<tr${o.onRow ? ` class="click" tabindex="0" data-i="${st.rows.indexOf(r)}"` : ""}>${o.cols.map((c) => `<td data-l="${esc(c.l)}" class="${c.cls || ""}${c.lead ? " lead" : ""}${c.hide ? " hsm" : ""}"><span class="cv">${c.r ? c.r(r) : esc(r[c.k] ?? "—")}</span></td>`).join("")}</tr>`).join("")
-        : `<tr><td colspan="${o.cols.length}"><div class="empty">${icon("search-x")}<b>No matching records</b><span>Try a different search or clear the filters.</span></div></td></tr>`;
+        : `<tr><td colspan="${o.cols.length}" data-empty><div class="empty">${icon("search-x")}<b>${esc(emptyTitle)}</b>${emptyHint ? `<span>${esc(emptyHint)}</span>` : ""}</div></td></tr>`;
       const from = rows.length ? (st.page - 1) * st.size + 1 : 0;
       pg.innerHTML = `<span>Showing ${from}–${Math.min(st.page * st.size, rows.length)} of ${num(rows.length)}</span><span class="pg"><button class="btn sm" data-p="-1" ${st.page <= 1 ? "disabled" : ""} aria-label="Previous page">${icon("chevron-left")}</button><span style="align-self:center;padding:0 6px">Page ${st.page} of ${pages}</span><button class="btn sm" data-p="1" ${st.page >= pages ? "disabled" : ""} aria-label="Next page">${icon("chevron-right")}</button></span>`;
-      $$("th[data-sort] .arr", mount).forEach((a) => { const k = a.parentElement.dataset.sort; a.textContent = st.sort === k ? (st.dir > 0 ? "↑" : "↓") : "↕"; a.style.opacity = st.sort === k ? 1 : 0.4; });
+      $$("th[data-sort] .arr", mount).forEach((a) => { const header=a.parentElement,k=header.dataset.sort; header.setAttribute('aria-sort',st.sort===k?(st.dir>0?'ascending':'descending'):'none'); a.textContent = st.sort === k ? (st.dir > 0 ? "↑" : "↓") : "↕"; a.style.opacity = st.sort === k ? 1 : 0.4; });
+      if(sortControl){
+        sortControl.value=st.sort+':'+st.dir;
+        sortControl.dispatchEvent(new Event('bims:sync'));
+      }
+      if(o.onScope){
+        const key=JSON.stringify([selectedPuroks(),st.rows.length]);
+        if(key!==lastScope){lastScope=key;o.onScope(scoped,selectedPuroks());}
+      }
       paint();
-      if (o.onScope) { const ign = o.scopeIgnore || [], sf = Object.fromEntries(Object.entries(st.f).filter(([k]) => !ign.includes(k))); const sr = st.rows.filter((r) => Object.entries(sf).every(([k, v]) => !v || String(r[k]) === v)); const key = JSON.stringify(sf) + "|" + sr.length; if (key !== lastScope) { lastScope = key; o.onScope(sr, sf); } }
     }
-    let lastScope = null;
-    mount.addEventListener("input", (e) => { if (e.target.matches("[data-q]")) { st.q = e.target.value; st.page = 1; render(); } });
-    mount.addEventListener("change", (e) => { if (e.target.matches("[data-f]")) { st.f[e.target.dataset.f] = e.target.value; st.page = 1; render(); } });
+    mount.addEventListener('input',e=>{
+      if(!e.target.matches('[data-q]'))return;
+      st.q=e.target.value.trim().toLowerCase();
+      st.page=1;
+      clearTimeout(searchTimer);
+      if(o.searchDelay)searchTimer=setTimeout(render,o.searchDelay);
+      else render();
+    });
+    sortControl?.addEventListener('change',()=>{
+      const choice=sortChoices.find(([key,dir])=>key+':'+dir===sortControl.value);
+      if(!choice)return;
+      [st.sort,st.dir]=choice;
+      st.page=1;
+      render();
+    });
+    mount.addEventListener("change", e => {
+      const control=e.target;
+      if(control.matches("[data-table-purok]")){
+        st.puroks=$$("[data-table-purok]:checked",mount).map(input=>input.value);
+        if(st.puroks.length){
+          delete st.f.purok;
+          const single=$(`[data-f="purok"]`,mount);
+          if(single){single.value="";single.dispatchEvent(new Event("bims:sync"));}
+        }
+      }else if(control.matches("[data-table-date]")){
+        st[control.dataset.tableDate]=dateValue(control.value);
+      }else if(control.matches("[data-f]")){
+        const key=control.dataset.f;st.f[key]=control.value;
+        if(key==="purok"){
+          st.puroks=[];$$("[data-table-purok]",mount).forEach(input=>input.checked=false);
+        }
+      }else return;
+      st.page=1;render();
+    });
     mount.addEventListener("click", (e) => {
       const t = e.target.closest("[data-tab]"); if (t) { st.tab = t.dataset.tab; st.page = 1; render(); return; }
-      const s = e.target.closest("th[data-sort]"); if (s) { const k = s.dataset.sort; st.dir = st.sort === k ? -st.dir : 1; st.sort = k; render(); return; }
+      const s = e.target.closest("th[data-sort]"); if (s) { const k = s.dataset.sort; st.dir = st.sort === k ? -st.dir : 1; st.sort = k; if(sortControl)st.page=1; render(); return; }
       const p = e.target.closest("[data-p]"); if (p) { st.page += +p.dataset.p; render(); return; }
+      if(e.target.closest("a"))remember();
       if (e.target.closest("a,button,input,select")) return;
       const tr = e.target.closest("tr[data-i]"); if (tr && o.onRow) o.onRow(st.rows[+tr.dataset.i]);
     });
-    mount.addEventListener("keydown", (e) => { const tr = e.target.closest("tr[data-i]"); if (tr && e.key === "Enter" && o.onRow) o.onRow(st.rows[+tr.dataset.i]); });
+    mount.addEventListener("keydown", (e) => {
+      if(e.target.matches("[role=tab][data-tab]")&&["ArrowLeft","ArrowRight","Home","End"].includes(e.key)){
+        const tabs=$$("[data-tab]",e.target.parentElement);
+        const position=tabs.indexOf(e.target);
+        const index=e.key==="Home"?0:e.key==="End"?tabs.length-1:(position+(e.key==="ArrowLeft"?-1:1)+tabs.length)%tabs.length;
+        e.preventDefault();tabs[index].click();tabs[index].focus({preventScroll:true});return;
+      }
+      if (e.target.matches("th[data-sort]") && ["Enter"," "].includes(e.key)) { e.preventDefault(); e.target.click(); return; } const tr = e.target.closest("tr[data-i]"); if (tr && e.target === tr && e.key === "Enter" && o.onRow) o.onRow(st.rows[+tr.dataset.i]); });
     render();
-    return { render, set(rows) { st.rows = rows; lastScope = null; render(); }, state: st, scope: () => st.rows.filter(inScope), setFilter(k, v) { st.f[k] = v; st.page = 1; const sel = mount.querySelector(`[data-f="${k}"]`); if (sel) { sel.value = v; sel.dispatchEvent(new Event("cs-sync")); } render(); } };
+
+    function listing(scope) {
+      if(searchTimer)render();
+      if(invalidPeriod())return null;
+      const {rows,slice,offset}=displayed;
+      const details=filters.filter(filter=>st.f[filter.k]).map(filter=>[filter.l,st.f[filter.k]]);
+      if(st.puroks.length)details.push(["Puroks",st.puroks.join(", ")]);
+      if(st.tab&&st.tab!=="All")details.push(["View",st.tab]);
+      if(st.q)details.push(["Search","Applied"]);
+      if(period&&(st.from||st.to))details.push([period.label,(st.from||"Any start")+" through "+(st.to||"Any end")]);
+      if(st.sort){
+        const sort=sortChoices.find(([key,dir])=>key===st.sort&&dir===st.dir);
+        details.push(["Sort",sort?.[2]||(o.cols.find(column=>column.k===st.sort)?.l||st.sort)+(st.dir===1?" ascending":" descending")]);
+      }
+      return {rows:scope==="page"?slice:rows,total:rows.length,offset:scope==="page"?offset:0,page:st.page,details};
+    }
+    return { render, listing, filteredRows, set(rows) { st.rows = rows; lastScope = null; render(); }, state: st };
   }
 
   /* ---------- Command palette ---------- */
@@ -803,6 +1294,7 @@
     const BR = D.BARANGAYS.find((b) => b.name === (r?.barangay || d.barangay)) || D.BARANGAYS[0];
     const B0 = { ...D.BARANGAY, name: BR.name, captain: BR.captain };
     const title = d.type.toUpperCase();
+    const officialName = B0.captain || "OFFICIAL NAME TO BE CONFIRMED";
     const name = r ? U.fullName(r).toUpperCase() : d.name.toUpperCase();
     const addr = r ? `${r.house} ${r.street}, ${r.purok}` : d.purok;
     const body = {
@@ -811,12 +1303,13 @@
       "Certificate of Indigency": `This is to certify that <b>${esc(name)}</b>, a resident of ${esc(addr)}, Barangay ${B0.name}, belongs to an indigent family in this barangay as per records on file.`,
       "Barangay Business Clearance": `This is to certify that the business owned and operated by <b>${esc(name)}</b>, located at ${esc(addr)}, Barangay ${B0.name}, has complied with barangay requirements and is granted clearance to operate.`,
     }[d.type] || `This is to certify that <b>${esc(name)}</b>, a resident of ${esc(addr)}, Barangay ${B0.name}, ${B0.city}, is known to be of good moral character in this community.`;
-    const verifyUrl = `https://bims.southerndavao.gov.ph/verify?ref=${d.qr || "preview"}`;
+    const verifyUrl = `verify.html#${encodeURIComponent(d.ref || d.id || "unissued")}`;
     return `<div class="doc-paper"><div class="wm">${seal("")}</div>
+      <div style="position:absolute;z-index:3;top:48%;left:50%;transform:translate(-50%,-50%) rotate(-24deg);font:800 clamp(20px,4vw,34px) var(--font);letter-spacing:.08em;color:rgba(196,83,42,.22);white-space:nowrap;pointer-events:none">UNISSUED COPY</div>
       <div class="doc-head">${seal("seal")}<div>Republic of the Philippines<br>Province of ${B0.province}<br>${B0.city}<br><b>BARANGAY ${B0.name.toUpperCase()}</b><br><i>Office of the Punong Barangay</i></div></div>
       <div class="doc-title">${esc(title)}</div>
       <div class="doc-body"><p style="margin-bottom:14px">TO WHOM IT MAY CONCERN:</p><p style="text-indent:2.5em;margin-bottom:14px">${body}</p><p style="text-indent:2.5em">This certification is issued upon the request of the above-named person for <b>${esc(d.purpose.toLowerCase())}</b> purposes, given this ${fmtDate(d.issued || U.iso(U.today))} at Barangay ${B0.name}, ${B0.city}.</p></div>
-      <div class="doc-foot"><div class="doc-qr"><div class="qr">${qr(verifyUrl)}</div><div>Ref. No. <b>${esc(d.ref || "Assigned on issuance")}</b><br>Scan to verify authenticity<br>Valid for 6 months</div></div><div class="doc-sign"><div style="height:34px"></div><div class="line">${esc(B0.captain.toUpperCase())}</div>Punong Barangay</div></div>
+      <div class="doc-foot"><div class="doc-qr"><div class="qr">${qr(verifyUrl)}</div><div>Reference <b>${esc(d.ref || "Pending")}</b><br>Verification unavailable<br>Not an official document</div></div><div class="doc-sign"><div style="height:34px"></div><div class="line">${esc(officialName.toUpperCase())}</div>Punong Barangay</div></div>
       ${d.status === "Cancelled" ? `<div style="position:absolute;top:42%;left:50%;transform:translate(-50%,-50%) rotate(-12deg)"><span class="stamp red" style="font-size:28px">CANCELLED</span></div>` : ""}
     </div>`;
   }
@@ -863,9 +1356,19 @@
     doc.setFillColor(255, 253, 247); doc.rect(0, 0, W, 297, "F");
     doc.setDrawColor(...GOLD); doc.setLineWidth(0.8); doc.rect(10, 10, W - 20, 277); doc.setLineWidth(0.3); doc.rect(12.5, 12.5, W - 25, 272);
     // seal
-    const seal = (cx, cy, k) => { const d = 24 * k; if (window.BIMS_SEAL_PNG) doc.addImage(window.BIMS_SEAL_PNG, "PNG", cx - d / 2, cy - d / 2, d, d); };
-    doc.saveGraphicsState(); doc.setGState(new doc.GState({ opacity: 0.07 })); seal(W / 2, 160, 4.6); doc.restoreGraphicsState();
-    seal(W / 2, 34, 1.05);
+    const sealVec = (cx, cy, k) => {
+      doc.setFillColor(...AMBER); doc.circle(cx, cy, 12 * k, "F");
+      doc.setFillColor(...NAVY); doc.circle(cx, cy, 10.2 * k, "F");
+      doc.setFillColor(...AMBER);
+      for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4, c = Math.cos(a), s2 = Math.sin(a), R1 = 3.4 * k, R2 = 7 * k, w = 0.85 * k; doc.triangle(cx + c * R2, cy - 0.8 * k + s2 * R2, cx + c * R1 - s2 * w, cy - 0.8 * k + s2 * R1 + c * w, cx + c * R1 + s2 * w, cy - 0.8 * k + s2 * R1 - c * w, "F"); }
+      doc.circle(cx, cy - 0.8 * k, 2.4 * k, "F");
+      doc.setDrawColor(255, 255, 255); doc.setLineWidth(0.6 * k); doc.line(cx - 6 * k, cy + 5 * k, cx + 6 * k, cy + 5 * k);
+      doc.setDrawColor(159, 211, 169); doc.line(cx - 4.5 * k, cy + 7 * k, cx + 4.5 * k, cy + 7 * k);
+    };
+    // Official barangay seal image when available (seal-data.js); drawn emblem otherwise.
+    const seal = (cx, cy, k) => { if (window.BIMS_SEAL_PNG) { const d = 24 * k; doc.addImage(window.BIMS_SEAL_PNG, "PNG", cx - d / 2, cy - d / 2, d, d); } else sealVec(cx, cy, k); };
+    doc.saveGraphicsState(); doc.setGState(new doc.GState({ opacity: 0.06, "stroke-opacity": 0.06 })); seal(W / 2, 160, 5.2); doc.restoreGraphicsState();
+    seal(W / 2, 34, 1);
     doc.setTextColor(40, 40, 40); doc.setFont("times", "normal"); doc.setFontSize(11);
     let y = 54;
     ["Republic of the Philippines", `Province of ${D.BARANGAY.province}`, D.BARANGAY.city].forEach((l) => { doc.text(l, W / 2, y, { align: "center" }); y += 5.2; });
@@ -873,25 +1376,27 @@
     doc.setFont("times", "italic"); doc.setFontSize(10.5); doc.text("Office of the Punong Barangay", W / 2, y, { align: "center" });
     doc.setDrawColor(...GOLD); doc.setLineWidth(0.4); doc.line(40, y + 5, W - 40, y + 5);
     doc.setFont("times", "bold"); doc.setFontSize(22); doc.setTextColor(...NAVY);
-    { let fs = 22; const T = d.type.toUpperCase(); while (fs > 14 && doc.getStringUnitWidth(T) * fs / doc.internal.scaleFactor + T.length * 0.8 > W - 44) fs -= 1; doc.setFontSize(fs); doc.text(T, W / 2, y + 19, { align: "center", charSpace: fs > 18 ? 0.8 : 0.4 }); }
+    { let fs = 22; const T = d.type.toUpperCase(); while (fs > 14 && doc.getStringUnitWidth(T) * fs / doc.internal.scaleFactor + T.length * 0.8 > W - 44) fs -= 1; doc.setFontSize(fs); doc.text(T, W / 2, y + 19, { align: "center", charSpace: 0.8 }); }
     doc.setTextColor(30, 30, 30); doc.setFont("times", "normal"); doc.setFontSize(12.5);
     y += 36; doc.text("TO WHOM IT MAY CONCERN:", 28, y); y += 10;
     const para = (txt) => { const lines = doc.splitTextToSize(txt, W - 56 - 10); doc.text(lines, 38, y, { maxWidth: W - 66, align: "justify", lineHeightFactor: 1.7 }); y += lines.length * 7.5 + 6; };
     para(t.body); para(t.purpose);
     // QR (vector)
-    const url = `https://bims.panabocity.gov.ph/verify?ref=${d.qr || d.ref || d.id}`;
+    const url = `verify.html#${encodeURIComponent(d.ref || d.id || "unissued")}`;
     const qx = 28, qy = 222, qs = 34;
     if (window.qrcode) { const q = qrcode(0, "M"); q.addData(url); q.make(); const n = q.getModuleCount(), m = qs / n; doc.setFillColor(255, 255, 255); doc.rect(qx - 1.5, qy - 1.5, qs + 3, qs + 3, "F"); doc.setFillColor(20, 20, 20); for (let r0 = 0; r0 < n; r0++) for (let c0 = 0; c0 < n; c0++) if (q.isDark(r0, c0)) doc.rect(qx + c0 * m, qy + r0 * m, m + 0.02, m + 0.02, "F"); }
     doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.setTextColor(80, 80, 80);
-    doc.text([`Ref. No. ${d.ref || "—"}`, "Scan to verify authenticity", "Valid for 6 months from issuance", `Status: ${d.status}${d.issued ? " · " + fmtDate(d.issued) : ""}`], qx + qs + 5, qy + 6, { lineHeightFactor: 1.5 });
+    doc.text([`Ref. No. ${d.ref || "—"}`, "Verification unavailable", "For internal review", `Status: ${d.status}${d.issued ? " · " + fmtDate(d.issued) : ""}`], qx + qs + 5, qy + 6, { lineHeightFactor: 1.5 });
     doc.setTextColor(20, 20, 20); doc.setDrawColor(40, 40, 40); doc.setLineWidth(0.3); doc.line(W - 92, 250, W - 28, 250);
-    doc.setFont("times", "bold"); doc.setFontSize(12); doc.text(t.BR.captain.toUpperCase(), W - 60, 255.5, { align: "center" });
+    doc.setFont("times", "bold"); doc.setFontSize(12); doc.text((t.BR.captain || "OFFICIAL NAME TO BE CONFIRMED").toUpperCase(), W - 60, 255.5, { align: "center" });
     doc.setFont("times", "normal"); doc.setFontSize(10.5); doc.text("Punong Barangay", W - 60, 261, { align: "center" });
-    if (["Approved", "Preparing Document"].includes(d.status)) { doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...AMBER); doc.text("FOR SIGNATURE — NOT YET RELEASED", W - 60, 243, { align: "center" }); }
+    if (d.status === "Approved") { doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...AMBER); doc.text("APPROVED — AWAITING SIGNATURE", W - 60, 243, { align: "center" }); }
     doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(120, 120, 120);
-    doc.text(`System-generated soft copy from the Barangay Information Management System · ${d.id}. Verify using the QR code or reference number.`, W / 2, 279, { align: "center", maxWidth: W - 40 });
-    // Anything printed before approval carries a DRAFT watermark (Rev03 J-06B).
-    if (["Draft", "Submitted", "Under Review", "Needs Correction"].includes(d.status)) { doc.saveGraphicsState(); doc.setGState(new doc.GState({ opacity: 0.18 })); doc.setTextColor(120, 120, 120); doc.setFont("helvetica", "bold"); doc.setFontSize(110); doc.text("DRAFT", W / 2, 175, { align: "center", angle: 35 }); doc.restoreGraphicsState(); doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(196, 83, 42); doc.text("DRAFT — NOT APPROVED, NOT VALID", W - 60, 243, { align: "center" }); }
+    doc.text(`UNISSUED COPY · ${d.id}`, W / 2, 279, { align: "center", maxWidth: W - 40 });
+    doc.saveGraphicsState(); doc.setGState(new doc.GState({ opacity: 0.22 }));
+    doc.setTextColor(196, 83, 42); doc.setFont("helvetica", "bold"); doc.setFontSize(28);
+    doc.text("UNISSUED COPY", W / 2, 154, { align: "center", angle: 30 });
+    doc.restoreGraphicsState();
     if (d.status === "Cancelled") { doc.saveGraphicsState(); doc.setGState(new doc.GState({ opacity: 0.8 })); doc.setTextColor(196, 83, 42); doc.setDrawColor(196, 83, 42); doc.setLineWidth(1.4); doc.setFont("helvetica", "bold"); doc.setFontSize(46); doc.text("CANCELLED", W / 2, 150, { align: "center", angle: 12 }); doc.restoreGraphicsState(); }
     return doc.output("blob");
   }
@@ -907,8 +1412,15 @@
   }
 
   /* ---------- Public header / footer (landing, verify, register, portal) ---------- */
-  const pubTop = (extra = "") => `<header class="pub-top"><a class="brand" href="index.html" aria-label="Barangay Southern Davao — home">${seal()}<span><b>Barangay Southern Davao</b><small>Panabo City · Davao del Norte</small></span></a><nav class="pub-nav" aria-label="Site">${themeBtn()}${extra ? extra + `<a class="btn" href="login.html" aria-label="Personnel sign in">${icon("log-in")}<span class="hide-sm">Personnel sign in</span></a>` : `<a class="link" href="index.html#services">Services</a><a class="link" href="verify.html">Verify a document</a><a class="link" href="index.html#office">Contact</a><a class="link" href="track-request.html">Track a request</a><a class="btn" href="login.html" aria-label="Personnel sign in">${icon("log-in")}<span class="hide-sm">Personnel sign in</span></a><a class="btn primary" href="request.html">Request a document</a>`}</nav></header>`;
-  const pubFoot = () => `<footer class="pub-foot"><div class="wrap" style="display:flex;flex-wrap:wrap;gap:24px 48px;justify-content:space-between"><div style="display:flex;gap:14px;align-items:center;max-width:420px">${seal("seal")}<p><b style="color:#fff">Barangay Southern Davao</b><br>Barangay Hall, National Highway, Panabo City, Davao del Norte 8105</p></div><div><b style="color:#fff">Office hours</b><br>Monday–Friday, 8:00 AM – 5:00 PM<br>Saturday, 8:00 AM – 12:00 NN</div><div><b style="color:#fff">Online services</b><br><a href="request.html">Request a document</a><br><a href="register.html">Household information form</a><br><a href="track-request.html">Track a document request</a><br><a href="verify.html">Document verification</a><br><a href="login.html">Personnel sign-in</a></div></div><p class="wrap" style="margin-top:24px;padding-top:16px;border-top:1px solid rgba(255,255,255,.15);color:rgba(255,255,255,.72);font-size:13px">Personal information is processed under the Data Privacy Act of 2012 (RA 10173). © 2026 Barangay Southern Davao.</p></footer>`;
+  const pubTop = (extra = "") => `<header class="pub-top${extra ? "" : " pub-top-full"}"><a class="brand" href="index.html">${seal()}<span><b>${esc(brgyName)}</b><small>${esc([D.BARANGAY.city, D.BARANGAY.province].filter(Boolean).join(" · "))}</small></span></a><nav class="pub-nav" aria-label="Site">${themeBtn()}${extra ? extra + (/login\.html/.test(extra) ? "" : `<a class="btn" href="login.html" aria-label="Personnel sign in">${icon("log-in")}<span class="hide-sm">Personnel sign in</span></a>`) : `<a class="link" href="index.html#services">Services</a><a class="link" href="request-document.html">Request a document</a><a class="link" href="track-request.html">Track a request</a><a class="link" href="verify.html">Verify a document</a><a class="btn" href="login.html" aria-label="Personnel sign in">${icon("log-in")}<span class="hide-sm">Personnel sign in</span></a><a class="btn primary" href="register.html">Submit information</a>`}</nav></header>`;
+  const pubFoot = () => {
+    const address = D.BARANGAY.hallAddress || ["Barangay Hall", D.BARANGAY.name, D.BARANGAY.city, D.BARANGAY.province].filter(Boolean).join(", ");
+    const hours = D.BARANGAY.officeHours.length ? D.BARANGAY.officeHours.map((h) => esc(h)).join("<br>") : "Please contact the barangay office for current hours.";
+    return `<footer class="pub-foot"><div class="wrap" style="display:flex;flex-wrap:wrap;gap:24px 48px;justify-content:space-between"><div style="display:flex;gap:14px;align-items:center;max-width:420px">${seal("seal")}<p><b style="color:#fff">${esc(brgyName)}</b><br>${esc(address)}</p></div><div><b style="color:#fff">Office hours</b><br>${hours}</div><div><b style="color:#fff">Public services</b><br><a href="register.html">Resident information submission</a><br><a href="request-document.html">Document requests</a><br><a href="track-request.html">Track a document request</a><br><a href="verify.html">Document verification</a><br><a href="login.html">Personnel sign in</a>${D.BARANGAY.hotline ? `<br>Hotline: ${esc(D.BARANGAY.hotline)}` : ""}${D.BARANGAY.emergencyContact ? `<br>Emergency: ${esc(D.BARANGAY.emergencyContact)}` : ""}</div></div><p class="wrap" style="margin-top:24px;padding-top:16px;border-top:1px solid rgba(255,255,255,.15);color:rgba(255,255,255,.72);font-size:13px">© ${new Date().getFullYear()} ${esc(brgyName)}.</p></footer>`;
+  };
 
-  B.ui = { purokGrid, scopeNote, esc, icon, paint, $, $$, fmtDate, initials, num, store, seal, shell, toast, modal, confirmBox, fields, validate, formData, stat, bars, growBars, stackbar, countBy, person, shortPurok, chart, cssColor, PALETTE, refreshColors, refreshMe, table, badge, toneOf, locked, sens, can, qr, certificate, openPalette, downloadDocPdf, documentPdf, loadJsPDF, saveFile, theme, themeBtn, themePref, setTheme, waves, ring, growRings, C, me, meName, meAvatar, multi, scope, brgyName, brgyCol, brgyFilter, setScope, pubTop, pubFoot, ROLES, get role() { return role; } };
+  // Note above summary cards when a purok filter narrows them.
+  const scopeNote = (puroks = []) => puroks.length ? `<div class="scope-note" role="status">${icon("map-pin")}<span>Showing <b>${esc(puroks.length > 3 ? puroks.length + " puroks" : puroks.join(", "))}</b> only. Choose All puroks to see every record.</span></div>` : "";
+  B.ui = { scopeNote, meAvatar, refreshMe, individualAccount: Boolean(account), reviewAccountId: account?.id || "", esc, icon, paint, $, $$, fmtDate, initials, num, store, seal, shell, toast, modal, confirmBox, fields, validate, markField, formData, stat, bars, growBars, stackbar, countBy, person, shortPurok, chart, cssColor, PALETTE, PALETTE_VARS, refreshColors, table, badge, toneOf, locked, sens, can, qr, certificate, openPalette, downloadDocPdf, documentPdf, loadJsPDF, saveFile, theme, themeBtn, themePref, setTheme, waves, ring, growRings, C, me, meName, multi, scope, brgyName, brgyCol, brgyFilter, setScope, pubTop, pubFoot, ROLES, get role() { return role; } };
 })();
+

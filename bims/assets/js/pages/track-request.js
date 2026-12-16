@@ -2,13 +2,17 @@
    Needs the request reference AND the private tracking code. Shows only the status,
    dates and the instructions the requester needs: no name, no profile, no files.
    A wrong reference or code always gives the same generic message.
-   Prototype: real code generation, storage and rate limiting belong to the backend. */
+   Prototype: real code generation, storage and rate limiting belong to the backend.
+   Built on the team baseline document records (CHG-017B). */
 (function () {
-  const { ui: X, data: D } = BIMS;
+  const { ui: X, data: D, residentWorkflow: W, docFlow: F } = BIMS;
+  // Requests made in this tab are kept in the workflow store; merge them in (read-only).
+  try { W.applyRecords(); } catch { /* storage may be disabled */ }
+  D.documents.forEach(F.ensure);
   const FLOW = D.DOC_FLOW;
   const LOCK_KEY = "bims-track-fails";
   const when = (s) => s ? `${X.fmtDate(s.slice(0, 10))}${s.length > 10 ? ", " + new Date(s).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" }) : ""}` : "";
-  const samples = ["Ready for Pickup", "Needs Correction", "Released"].map((s) => D.documents.find((d) => d.status === s && !d._new)).filter(Boolean);
+  const samples = ["Ready for Pickup", "Needs Correction", "Released"].map((s) => D.documents.find((d) => d.status === s && d.history && d.history.length > 1)).filter(Boolean);
 
   document.body.innerHTML = `${X.pubTop(`<a class="btn" href="index.html" aria-label="Back to home page">${X.icon("house")}<span class="hide-sm">Home</span></a>`)}
   <main class="band" style="min-height:70dvh;padding-top:clamp(24px,4vw,48px)"><div class="wrap" style="max-width:760px;display:flex;flex-direction:column;gap:20px">
@@ -39,14 +43,14 @@
   lockTick();
 
   const guide = (d) => {
-    const fee = d.fee ? (d.payment?.status === "Paid" ? `Paid (₱${d.payment.amount})` : d.payment?.status === "Exempt" ? "Exempted" : `₱${d.fee}, paid at the barangay hall when you claim it (sample amount)`) : "No fee";
+    const fee = d.fee ? (d.payment?.status === "Paid" ? `Paid (PHP ${d.payment.amount})` : d.payment?.status === "Exempt" ? "Exempted" : `PHP ${d.fee}, paid at the barangay hall when you claim it (sample amount)`) : "No fee";
     return {
       Submitted: ["inbox", "", "We received your request. Barangay staff will start reviewing it soon."],
       "Under Review": ["search-check", "", "Staff are checking your request and requirements."],
       "Needs Correction": ["message-square-warning", "red", `Your request needs a correction: <b>${X.esc(d.reason || "See the barangay for details.")}</b> Visit the barangay hall with a valid ID to correct it, or submit a new request with the right details. After you correct it, it goes back to review.`],
       Approved: ["badge-check", "", "Your request was approved, but the document isn't ready yet. Staff will prepare and print it next. Please wait for “Ready for pickup” before going to the barangay hall."],
       "Preparing Document": ["printer", "", "Your document is being prepared and signed. It is not ready for pickup yet."],
-      "Ready for Pickup": ["package-check", "green", `Your document is ready. Claim it in person.<div class="kv" style="margin-top:10px"><div><span class="k">Where</span><span class="v">${X.esc(d.pickup?.location || D.PICKUP.location)}</span></div><div><span class="k">When</span><span class="v">${X.esc(d.pickup?.hours || D.PICKUP.hours)}</span></div><div><span class="k">Bring</span><span class="v">${X.esc(d.pickup?.idRequired || "A valid government-issued ID")} and this reference number</span></div><div><span class="k">Fee</span><span class="v">${fee}</span></div>${d.pickup?.note ? `<div><span class="k">Note</span><span class="v">${X.esc(d.pickup.note)}</span></div>` : ""}</div><p class="small" style="margin-top:8px">Only the requester can claim it, after showing a valid ID.</p>`],
+      "Ready for Pickup": ["package-check", "green", `Your document is ready. Claim it in person.<div class="kv" style="margin-top:10px"><div><span class="k">Where</span><span class="v">${X.esc(d.pickup?.location || D.PICKUP.location)}</span></div><div><span class="k">When</span><span class="v">${d.pickup?.date ? "From " + X.esc(X.fmtDate(d.pickup.date)) + ", " : ""}${X.esc(d.pickup?.hours || D.PICKUP.hours)}</span></div><div><span class="k">Bring</span><span class="v">${X.esc(d.pickup?.idRequired || "A valid government-issued ID")} and this reference number</span></div><div><span class="k">Fee</span><span class="v">${fee}</span></div>${d.pickup?.note ? `<div><span class="k">Note</span><span class="v">${X.esc(d.pickup.note)}</span></div>` : ""}</div><p class="small" style="margin-top:8px">Only the requester, or a representative with an authorization letter, can claim it after showing a valid ID.</p>`],
       Released: ["circle-check-big", "green", `Your document was released on ${X.fmtDate(d.released)}. To check that a printed document is genuine, use <a href="verify.html">Verify a document</a>.`],
       Rejected: ["circle-x", "red", `Your request was not approved: <b>${X.esc(d.reason || "")}</b> You may visit the barangay hall if you have questions.`],
       Cancelled: ["ban", "red", `This request was cancelled: <b>${X.esc(d.reason || "")}</b>`],

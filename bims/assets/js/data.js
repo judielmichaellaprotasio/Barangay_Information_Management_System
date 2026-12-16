@@ -3,9 +3,9 @@
    ---------------------------------------------------------
    Everything here is SAMPLE data so the front end can be
    demonstrated without a server. Backend team: replace each
-   BIMS.data.* collection with responses from your servlets
-   (e.g. GET /api/residents) — the field names below mirror
-   the blueprint's database fields.
+   BIMS.data.* collections with records from the approved backend
+   API (for example, GET /api/residents). The field names below
+   are prototype shapes and must match the final database/API design.
    ========================================================= */
 window.BIMS = window.BIMS || {};
 (function () {
@@ -15,21 +15,35 @@ window.BIMS = window.BIMS || {};
   const pick = (a) => a[Math.floor(rnd() * a.length)];
   const int = (a, b) => Math.floor(rnd() * (b - a + 1)) + a;
   const pad = (n, l = 4) => String(n).padStart(l, "0");
-  const today = new Date(2026, 11, 11);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
   const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1, 2)}-${pad(d.getDate(), 2)}`;
   const daysAgo = (n) => { const d = new Date(today); d.setDate(d.getDate() - n); return iso(d); };
 
-  const BARANGAY = { name: "Southern Davao", city: "Panabo City", province: "Davao del Norte", region: "Region XI", captain: "Hon. Rogelio M. Dacanay", secretary: "Ma. Teresa L. Abellana" };
-  // The system covers Barangay Southern Davao only
-  const BARANGAYS = [
-    { name: "Southern Davao", code: "SD", captain: "Hon. Rogelio M. Dacanay", hh: 64, puroks: 19 },
-  ];
-  const CODE = Object.fromEntries(BARANGAYS.map((b) => [b.name, b.code]));
-  // The 19 puroks of Barangay Southern Davao (codes from the team's Rev03 guide).
-  const PUROK_CODES = ["PRK1", "PRK2", "PRK3", "PRK3A", "PRK4", "PRK4A", "PRK5", "PRK5A", "PRK5B", "PRK5C", "PRK5D", "PRK6", "PRK7", "PRK7A", "PRK7B", "PRK8", "PRK8A", "PRK9", "PRK10"];
-  const PUROKS = PUROK_CODES.map((c) => "Purok " + c.slice(3));
-  const purokCode = (p) => "PRK" + String(p || "").replace(/^Purok\s*/i, "").replace(/[\s-]/g, "").toUpperCase();
-  const STREETS = ["Mabini St.", "Rizal St.", "Bonifacio St.", "Del Pilar St.", "Luna St.", "Magsaysay Ave.", "Quezon St.", "Aguinaldo St.", "National Highway", "Banana Road"];
+  const CONFIG = window.BIMS_CONFIG || {};
+  const PROFILE = CONFIG.barangay || {};
+  const PUROKS = Array.isArray(CONFIG.puroks) ? [...CONFIG.puroks] : [];
+  const BARANGAY = {
+    name: PROFILE.name || "Barangay Name Not Set",
+    code: PROFILE.code || "BRGY",
+    city: PROFILE.city || "",
+    province: PROFILE.province || "",
+    region: PROFILE.region || "",
+    zipCode: PROFILE.zipCode || "",
+    captain: PROFILE.captain || "",
+    secretary: PROFILE.secretary || "",
+    hallAddress: PROFILE.hallAddress || "",
+    officeHours: Array.isArray(PROFILE.officeHours) ? [...PROFILE.officeHours] : [],
+    hotline: PROFILE.hotline || "",
+    emergencyContact: PROFILE.emergencyContact || "",
+    hh: Number(CONFIG.demo?.householdCount) || 0,
+    puroks: PUROKS.length,
+  };
+  // Compatibility list for existing page modules. A deployment is restricted
+  // to its configured barangay; this is not a city-wide barangay directory.
+  const BARANGAYS = [BARANGAY];
+  const CODE = { [BARANGAY.name]: BARANGAY.code };
+  const STREETS = Array.isArray(CONFIG.streets) && CONFIG.streets.length ? [...CONFIG.streets] : ["Street A", "Street B", "Street C"];
   const FIRST_M = ["Juan", "Jose", "Mark", "John Paul", "Christian", "Rogelio", "Ramon", "Paolo", "Jerome", "Kenneth", "Angelo", "Ricardo", "Noel", "Emmanuel", "Joshua", "Vincent", "Arnel", "Dominador", "Rey", "Carlo"];
   const FIRST_F = ["Maria", "Ana", "Kristine", "Jessa", "Rowena", "Lorna", "Angelica", "Mary Grace", "Rosalinda", "Jocelyn", "Camille", "Princess", "Shiela", "Marites", "Liza", "Erlinda", "Trisha", "Janelle", "Nenita", "Joy"];
   const LAST = ["Dela Cruz", "Santos", "Reyes", "Garcia", "Mendoza", "Bautista", "Villanueva", "Ramos", "Aquino", "Castillo", "Flores", "Fernandez", "Tan", "Lim", "Abellana", "Cabahug", "Dumaguing", "Ampatuan", "Sumalinog", "Pacquiao", "Manlangit", "Bacalso", "Gomez", "Navarro", "Torres", "Delos Santos", "Ybañez", "Lumantas", "Cagas", "Duterte"];
@@ -40,11 +54,6 @@ window.BIMS = window.BIMS || {};
   const RELIGION = ["Roman Catholic", "Roman Catholic", "Roman Catholic", "Christian", "Iglesia ni Cristo", "Islam", "Prefer not to say"];
   const TRIBES = ["Ata-Manobo", "Mandaya", "Dibabawon", "Mansaka", "Kagan"];
 
-  // Census form fields (Census Form 2027). A separate random stream keeps the rest of the sample data unchanged.
-  let s2 = 20271;
-  const r2 = () => ((s2 = (s2 * 16807) % 2147483647) / 2147483647);
-  const p2 = (a) => a[Math.floor(r2() * a.length)];
-  const HEALTH = ["Healthy", "Healthy", "Healthy", "Healthy", "With maintenance medicine", "Hypertensive", "Diabetic", "Asthmatic", "Pregnant", "Bedridden"];
   const residents = [];
   const households = [];
   for (const BR of BARANGAYS) {
@@ -70,17 +79,20 @@ window.BIMS = window.BIMS || {};
       const status = stR < 0.74 ? "Verified" : stR < 0.88 ? "Pending Verification" : stR < 0.93 ? "Inactive" : stR < 0.97 ? "Transferred" : "Deceased";
       const vR = rnd();
       const voter = age < 18 ? "Not Registered" : vR < 0.7 ? "Registered" : vR < 0.84 ? "Unverified" : "Not Registered";
-      const vLoc = voter === "Registered" ? (rnd() < 0.82 ? "This barangay" : pick(["Another barangay in Panabo City", "Another city or municipality", "Another province"])) : voter === "Unverified" ? "Unknown / Unverified" : "—";
-      const gR = rnd();
+      const vLoc = voter === "Registered" ? (rnd() < 0.82 ? "This barangay" : pick([`Another barangay in ${BARANGAY.city || "the same city/municipality"}`, "Another city or municipality", "Another province"])) : voter === "Unverified" ? "Unknown / Unverified" : "—";
+      // Keep the seeded sequence stable after removing inferred gender from sample residents.
+      const previousGenderDraw = rnd();
+      const middle = pick(LAST);
+      const suffix = rnd() < 0.05 && sex === "Male" ? "Jr." : "";
+      if (previousGenderDraw >= 0.9) rnd();
       const r = {
         id: `RES-${BR.code}-${pad(rid++)}`, barangay: BR.name,
-        first, middle: pick(LAST), last, suffix: rnd() < 0.05 && sex === "Male" ? "Jr." : "",
+        first, middle, last, suffix,
         dob: iso(dob), age, sex,
-        gender: gR < 0.82 ? (sex === "Male" ? "Man" : "Woman") : gR < 0.9 ? "Prefer not to say" : pick(["Non-binary", "Transgender Woman", "Transgender Man", "Other (self-describe)"]),
         civil: age < 20 ? "Single" : pick(CIVIL),
         purok, street, house, household: hhId, relation: role,
         contact: age >= 15 ? `09${int(10, 99)}${int(100, 999)}${int(1000, 9999)}` : "",
-        email: age >= 18 && rnd() < 0.5 ? `${first.split(" ")[0].toLowerCase()}.${last.toLowerCase().replace(/\s|ñ/g, "")}@gmail.com` : "",
+        email: age >= 18 && rnd() < 0.5 ? `${first.split(" ")[0].toLowerCase()}.${last.toLowerCase().replace(/\s|ñ/g, "")}@example.test` : "",
         education: age < 7 ? "None (pre-school)" : age < 13 ? "Elementary Level" : age < 17 ? "Junior High School Level" : pick(EDU),
         employment: emp, occupation: pick(OCC[emp] || ["—"]),
         senior: age >= 60, pwd: rnd() < 0.06, solo: age > 20 && rnd() < 0.06,
@@ -92,9 +104,6 @@ window.BIMS = window.BIMS || {};
         since: iso(new Date(today.getFullYear() - int(0, Math.min(age, 40)), int(0, 11), int(1, 28))),
         updated: daysAgo(int(0, 120)),
       };
-      r.philhealth = age >= 18 && r2() < 0.72 ? `${String(Math.floor(r2() * 90) + 10)}-${String(Math.floor(r2() * 9e8) + 1e8)}-${Math.floor(r2() * 10)}` : age < 18 && r2() < 0.4 ? "Dependent" : "";
-      r.health = r.pwd ? "PWD" : p2(age < 15 ? ["Healthy", "Healthy", "Healthy", "Asthmatic"] : age > 59 ? ["Healthy", "Hypertensive", "With maintenance medicine", "Diabetic", "Bedridden"] : HEALTH.filter((h) => h !== "Pregnant" || sex === "Female"));
-      r.fourPs = false;
       if (r.ip === "Yes") r.tribe = pick(TRIBES);
       if (r.pwd) r.pwdClass = pick(["Physical / Orthopedic", "Visual", "Hearing", "Speech and language", "Psychosocial", "Learning"]);
       members.push(r);
@@ -105,29 +114,11 @@ window.BIMS = window.BIMS || {};
       purok, street, house, members: members.map((m) => m.id), size: members.length,
       type: members.length === 1 ? "Single-person" : members.some((m) => m.relation === "Parent" || m.relation === "Relative") ? "Extended family" : "Nuclear family",
       registered: daysAgo(int(20, 900)), status: members[0].status === "Pending Verification" ? "Pending Verification" : "Active",
-      // Household items from the census form
-      garbage: p2(["Collected by city garbage truck", "Collected by city garbage truck", "Segregated and composted", "Burned", "Buried"]),
-      toilet: p2(["Water-sealed, own", "Water-sealed, own", "Water-sealed, shared", "Pit latrine", "None"]),
-      houseType: p2(["Concrete", "Semi-concrete", "Semi-concrete", "Light materials (wood, amakan)", "Makeshift"]),
-      houseStatus: p2(["Owned", "Owned", "Rented", "Rent-free with owner's consent", "Informal settler"]),
-      water: p2(["Level III — piped to the house", "Level III — piped to the house", "Level II — communal faucet", "Level I — deep well / pump", "Purified water refilling station"]),
-      drainage: p2(["Open canal", "Closed drainage", "Closed drainage", "None"]),
-      familyPlanning: p2(["Pills", "Injectable", "Implant", "Natural method", "None", "Not applicable"]),
-      fourPs: r2() < 0.18 ? `4PS-${String(Math.floor(r2() * 9e5) + 1e5)}` : "",
-      ipsNo: members.some((m) => m.ip === "Yes") ? `IP-${String(Math.floor(r2() * 9e4) + 1e4)}` : "",
-      nhts: r2() < 0.25,
     });
   }
   }
-  // Household no. is numbered per purok (e.g. PRK3A-004) so each purok's household count is visible.
-  const hhSeq = {};
-  households.slice().sort((a, b) => a.registered.localeCompare(b.registered)).forEach((h) => { const c = purokCode(h.purok); hhSeq[c] = (hhSeq[c] || 0) + 1; h.hhNo = `${c}-${String(hhSeq[c]).padStart(3, "0")}`; });
-  const nextHhNo = (purok) => { const c = purokCode(purok); const n = households.filter((h) => purokCode(h.purok) === c).reduce((m, h) => Math.max(m, +String(h.hhNo || "").split("-").pop() || 0), 0); return `${c}-${String(n + 1).padStart(3, "0")}`; };
 
-  const fullName = (r) => `${r.first} ${r.middle ? r.middle[0] + ". " : ""}${r.last}${r.suffix ? " " + r.suffix : ""}`;
-  // Prototype: households sent through the household information form in this browser
-  // (pending verification) are added so they appear in lists and the Census form report.
-  try { const add = JSON.parse(localStorage.getItem("bims-hh-added") || "null"); if (add) { (add.residents || []).forEach((r) => { if (!residents.some((x) => x.id === r.id)) residents.push(r); }); (add.households || []).forEach((h) => { if (!households.some((x) => x.id === h.id)) households.push(h); }); } } catch (e) {}
+  const fullName = (r) => [r?.first,r?.middle,r?.last,r?.suffix].filter(Boolean).join(" ") || "Unnamed resident";
   const byId = Object.fromEntries(residents.map((r) => [r.id, r]));
 
   // Properties & rentals
@@ -167,20 +158,19 @@ window.BIMS = window.BIMS || {};
   // Farmers
   const FARM = ["Rice Farming", "Corn Farming", "Vegetable Farming", "Fruit Farming", "Coconut Farming", "Livestock Raising", "Poultry Raising", "Fishing / Aquaculture", "Root Crop Farming"];
   const PRODUCTS = { "Rice Farming": "Palay", "Corn Farming": "Yellow corn", "Vegetable Farming": "Eggplant, okra, ampalaya", "Fruit Farming": "Cavendish banana, durian", "Coconut Farming": "Copra", "Livestock Raising": "Hogs, goats", "Poultry Raising": "Native chicken, eggs", "Fishing / Aquaculture": "Tilapia, bangus", "Root Crop Farming": "Cassava, camote" };
-  const farmers = adults.filter(() => rnd() < 0.22).slice(0, 56).map((r, i) => { const t = pick(FARM); return { id: `FARM-${pad(i + 1)}`, barangay: r.barangay, resident: r.id, name: fullName(r), purok: r.purok, type: t, products: PRODUCTS[t], arrangement: pick(["Landowner", "Tenant Farmer", "Farm Worker", "Farm Operator"]), area: (rnd() * 3 + 0.2).toFixed(2), location: `${pick(["Sitio Lapaz", "Sitio Malinao", "Riverside", "Upper Southern"])}, ${r.purok.split(" ").slice(0, 2).join(" ")}`, status: "Farmer" }; });
+  const farmers = adults.filter(() => rnd() < 0.22).slice(0, 56).map((r, i) => { const t = pick(FARM); r.occupation = t === "Fishing / Aquaculture" ? "Fisherfolk" : "Farmer"; return { id: `FARM-${pad(i + 1)}`, barangay: r.barangay, resident: r.id, name: fullName(r), purok: r.purok, type: t, products: PRODUCTS[t], arrangement: pick(["Landowner", "Tenant Farmer", "Farm Worker", "Farm Operator"]), area: (rnd() * 3 + 0.2).toFixed(2), location: `${pick((Array.isArray(CONFIG.sitios) && CONFIG.sitios.length ? CONFIG.sitios : ["Sitio A", "Sitio B", "Riverside", "Upper Zone"]))}, ${r.purok.split(" ").slice(0, 2).join(" ")}`, status: "Farmer" }; });
 
   // Census
   const STAFF = ["Ronald Cabahug", "Jessa Lumantas", "Mark Villanueva", "Liza Ybañez", "Paolo Navarro"];
-  const census = BARANGAYS.map((BR, k) => ({ id: `CEN-${BR.code}-2026-03`, barangay: BR.name, title: "Year-end household census 2026", start: daysAgo(18 - k), end: "2026-12-23", status: "Ongoing", puroks: PUROKS.slice(0, BR.puroks).map((p, i) => ({ purok: p, staff: STAFF[(i + k) % STAFF.length], target: households.filter((h) => h.barangay === BR.name && h.purok === p).length + int(2, 6), visited: 0 })) }));
-  census.push(
-    { id: "CEN-SD-2026-02", barangay: "Southern Davao", title: "Mid-year population update", start: "2026-06-02", end: "2026-06-30", status: "Completed", puroks: [] },
-    { id: "CEN-SD-2026-01", barangay: "Southern Davao", title: "PWD & senior citizen profiling", start: "2026-02-10", end: "2026-03-05", status: "Completed", puroks: [] },
-  );
-  census.forEach((c) => c.puroks.forEach((p) => { p.visited = Math.min(p.target, int(Math.floor(p.target * 0.35), p.target)); p.verified = int(Math.floor(p.visited * 0.5), p.visited); p.flags = int(0, 3); }));
+  const census = [
+    { id: `CEN-${BARANGAY.code}-2027-PLANNING`, barangay: BARANGAY.name, title: "2027 Barangay Census", start: "", end: "", status: "Planning", puroks: [] },
+    { id: `CEN-${BARANGAY.code}-2026-02`, barangay: BARANGAY.name, title: "Mid-year population update", start: "2026-06-02", end: "2026-06-30", status: "Completed", puroks: [] },
+    { id: `CEN-${BARANGAY.code}-2026-01`, barangay: BARANGAY.name, title: "PWD & senior citizen profiling", start: "2026-02-10", end: "2026-03-05", status: "Completed", puroks: [] },
+  ];
 
   // Life events
   const EV = ["Birth", "Marriage", "Death", "Transfer of Residency", "Change of Address", "Change of Civil Status", "Separation"];
-  const lifeEvents = Array.from({ length: 34 }, (_, i) => { const r = pick(residents); return { id: `EVT-${pad(i + 1)}`, barangay: r.barangay, purok: r.purok, resident: r.id, name: fullName(r), type: pick(EV), date: daysAgo(int(1, 90)), submittedBy: pick(["Resident (online form)", ...STAFF]), reviewer: i % 5 < 2 ? "" : pick(["Ma. Teresa Abellana", "Ronald Cabahug"]), status: i % 5 < 2 ? pick(["Submitted", "Under Review"]) : pick(["Approved", "Approved", "Approved", "Rejected"]), docs: pick(["PSA certificate", "Marriage contract", "Death certificate", "Barangay form", "—"]) }; });
+  const lifeEvents = Array.from({ length: 34 }, (_, i) => { const r = pick(residents); return { id: `EVT-${pad(i + 1)}`, barangay: r.barangay, resident: r.id, name: fullName(r), type: pick(EV), date: daysAgo(int(1, 90)), submittedBy: pick(["Public form", ...STAFF]), reviewer: i % 5 < 2 ? "" : pick(["Ma. Teresa Abellana", "Ronald Cabahug"]), status: i % 5 < 2 ? pick(["Submitted", "Under Review"]) : pick(["Approved", "Approved", "Approved", "Rejected"]), docs: pick(["PSA certificate", "Marriage contract", "Death certificate", "Barangay form", "—"]) }; });
 
   // Documents
   const DOC_TYPES = [
@@ -190,77 +180,70 @@ window.BIMS = window.BIMS || {};
     { name: "Barangay Business Clearance", fee: 300, days: 3, reqs: ["DTI / SEC registration", "Valid ID of owner", "Lease contract (if rented)"] },
     { name: "Certificate of Good Moral Character", fee: 50, days: 2, reqs: ["Valid ID"] },
   ];
-  // Document request status contract (Rev03 J-06). "Approved" does not mean ready:
-  // Approved → Preparing Document → Ready for Pickup → Released (in person, after ID check and payment/exemption).
+  /* Document request flow (Judiel J-06: tracking, preparation, pickup and release).
+     Approved → Preparing Document → Ready for Pickup → Released. Needs Correction,
+     Rejected and Cancelled always carry a reason. Seed records are fictional. */
   const DOC_FLOW = ["Submitted", "Under Review", "Approved", "Preparing Document", "Ready for Pickup", "Released"];
   const DOC_STATUSES = [...DOC_FLOW, "Needs Correction", "Rejected", "Cancelled"];
-  const DOC_ST = ["Submitted", "Submitted", "Under Review", "Under Review", "Needs Correction", "Approved", "Preparing Document", "Ready for Pickup", "Ready for Pickup", "Released", "Released", "Released", "Released", "Released", "Rejected", "Cancelled"];
-  const PICKUP = { location: "Barangay Hall front desk, National Highway, Southern Davao", hours: "Monday–Friday, 8:00 AM – 5:00 PM" };
-  const REASONS = { "Needs Correction": ["Purpose is unclear — please state the agency or office it is for.", "Uploaded ID is blurred; please upload a clearer photo.", "Name on the request does not match the resident record."], Rejected: ["Requester is not a verified resident of this barangay.", "Duplicate of an open request."], Cancelled: ["Cancelled at the requester's request.", "Not claimed within 30 days of being ready."] };
-  const at = (day, h, m2) => `${day}T${String(h).padStart(2, "0")}:${String(m2).padStart(2, "0")}`;
+  const DOC_ST = ["Submitted", "Submitted", "Under Review", "Under Review", "Needs Correction", "Approved", "Preparing Document", "Ready for Pickup", "Ready for Pickup", "Released", "Released", "Released", "Released", "Rejected", "Cancelled"];
+  // Pickup details come from config.js; unconfirmed office details stay generic.
+  const PICKUP = { location: BARANGAY.hallAddress || "Barangay Hall front desk", hours: (BARANGAY.officeHours || []).length ? BARANGAY.officeHours.join("; ") : "During barangay office hours (please confirm with the barangay office)" };
+  const REASONS = { "Needs Correction": ["Purpose is unclear — please state the agency or office it is for.", "The ID photo is blurred; please bring or upload a clearer copy.", "Name on the request does not match the resident record."], Rejected: ["Requester is not a verified resident of this barangay.", "Duplicate of an open request."], Cancelled: ["Cancelled at the requester's request.", "Not claimed within 30 days of being ready."] };
+  const stampAt = (day, h, m2) => `${day}T${String(h).padStart(2, "0")}:${String(m2).padStart(2, "0")}`;
   const codeChars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const trackCode = () => Array.from({ length: 6 }, () => codeChars[int(0, codeChars.length - 1)]).join("");
-  const addDays = (isoDay, n) => { const x = new Date(isoDay); x.setDate(x.getDate() + n); return iso(x); };
+  const addDays = (isoDay, n) => { const x = new Date(isoDay + "T00:00"); x.setDate(x.getDate() + n); return iso(x); };
   const PURPOSES = ["Employment", "Scholarship application", "Bank requirement", "Medical assistance", "Police clearance", "Business permit renewal", "School enrollment", "Travel"];
   const verified = residents.filter((r) => r.status === "Verified" && r.age >= 18);
-  const documents = Array.from({ length: 96 }, (_, i) => {
+  const BOSSES = ["Ma. Teresa L. Abellana", "Ramon Delos Santos"];
+  const documents = Array.from({ length: 84 }, (_, i) => {
     const r = pick(verified), t = pick(DOC_TYPES), st = pick(DOC_ST), d = int(0, 75);
     const ref = `${CODE[r.barangay]}-${t.name.split(" ").map((w) => w[0]).join("").slice(0, 3).toUpperCase()}-2026-${pad(1200 - i)}`;
-    const staff = pick(STAFF), boss = pick(["Ma. Teresa L. Abellana", "Ramon Delos Santos"]);
+    const staff = pick(STAFF), boss = pick(BOSSES), channel = rnd() < 0.58 ? "Online" : "Walk-in";
     const date = daysAgo(d);
-    // Build the history the status implies, one step a day or two apart (never later than "today").
-    const hist = [{ status: "Submitted", at: at(date, int(8, 16), int(0, 59)), by: "Resident (online form)" }];
+    // History the status implies, one step zero to two days apart (never later than today).
+    const history = [{ status: "Submitted", at: stampAt(date, int(8, 16), int(0, 59)), by: channel === "Online" ? "Requester (online form)" : staff }];
     let day = date;
-    const step = (status, by, extra = {}) => { day = addDays(day, int(0, 2)); if (day > iso(today)) day = iso(today); hist.push({ status, at: at(day, int(8, 16), int(0, 59)), by, ...extra }); };
+    const step = (status, by, extra = {}) => { day = addDays(day, int(0, 2)); if (day > iso(today)) day = iso(today); history.push({ status, at: stampAt(day, int(8, 16), int(0, 59)), by, ...extra }); };
     const path = { Submitted: [], "Under Review": ["Under Review"], "Needs Correction": ["Under Review", "Needs Correction"], Approved: ["Under Review", "Approved"], "Preparing Document": ["Under Review", "Approved", "Preparing Document"], "Ready for Pickup": ["Under Review", "Approved", "Preparing Document", "Ready for Pickup"], Released: ["Under Review", "Approved", "Preparing Document", "Ready for Pickup", "Released"], Rejected: ["Under Review", "Rejected"], Cancelled: ["Under Review", "Approved", "Cancelled"] }[st];
     path.forEach((s) => step(s, ["Approved", "Rejected", "Cancelled"].includes(s) ? boss : staff, REASONS[s] ? { reason: pick(REASONS[s]) } : {}));
-    const last = hist[hist.length - 1];
-    const fee = t.fee;
-    const released = st === "Released";
-    const pay = !fee ? { status: "Not required" } : released ? (rnd() < 0.12 ? { status: "Exempt", reason: "Indigent resident (per barangay policy)", by: boss, at: last.at } : { status: "Paid", amount: fee, receipt: `OR-${pad(int(4000, 9999), 4)}`, at: last.at, by: staff }) : { status: "Unpaid", amount: fee };
+    const last = history[history.length - 1];
+    const fee = t.fee, released = st === "Released";
+    const payment = !fee ? { status: "Not required" } : released ? (rnd() < 0.12 ? { status: "Exempt", reason: "Indigent resident (per barangay policy)", by: boss, at: last.at } : { status: "Paid", amount: fee, receipt: `OR-${pad(int(4000, 9999), 4)}`, at: last.at, by: staff }) : { status: "Unpaid", amount: fee };
     return {
-      id: `REQ-${pad(900 - i)}`, barangay: r.barangay, resident: r.id, name: fullName(r), purok: r.purok, type: t.name, fee, channel: rnd() < 0.58 ? "Online" : "Walk-in", purpose: pick(PURPOSES),
-      date, status: st, staff: st === "Submitted" ? "" : staff, history: hist, reason: last.reason || "", payment: pay,
-      code: trackCode(),
-      pickup: ["Ready for Pickup", "Released"].includes(st) ? { ...PICKUP, idRequired: "Any valid government-issued ID", note: fee ? "Pay at the treasurer's window before release." : "" } : null,
+      id: `REQ-${pad(900 - i)}`, barangay: r.barangay, resident: r.id, name: fullName(r), purok: r.purok, type: t.name, fee, channel, purpose: pick(PURPOSES),
+      date, status: st, staff: st === "Submitted" ? "" : staff, history, reason: last.reason || "", payment, code: trackCode(),
+      pickup: ["Ready for Pickup", "Released"].includes(st) ? { ...PICKUP, date: history.find((h) => h.status === "Ready for Pickup").at.slice(0, 10), idRequired: "Any valid government-issued ID", note: fee ? "Pay at the treasurer's window before release." : "" } : null,
       released: released ? last.at.slice(0, 10) : "", releasedBy: released ? staff : "", releasedTo: released ? "Requester in person (valid ID checked)" : "",
-      issued: released ? last.at.slice(0, 10) : "",
+      issued: ["Ready for Pickup", "Released"].includes(st) ? history.find((h) => h.status === "Ready for Pickup").at.slice(0, 10) : "",
       ref: ["Approved", "Preparing Document", "Ready for Pickup", "Released", "Cancelled"].includes(st) ? ref : "",
       qr: released || st === "Cancelled" ? `v-${(rnd() * 1e9).toString(36).slice(0, 7)}` : "",
     };
   }).sort((a, b) => b.date.localeCompare(a.date));
-  // Prototype: status changes made on the Document requests page in this browser (no backend yet).
-  try {
-    const st = JSON.parse(localStorage.getItem("bims-doc-state") || "null");
-    if (st) {
-      (st.added || []).forEach((x) => { if (!documents.some((y) => y.id === x.id)) documents.unshift({ ...x, _new: 1 }); });
-      Object.entries(st.changed || {}).forEach(([id, ch]) => { const x = documents.find((y) => y.id === id); if (x) Object.assign(x, ch, { _touched: 1 }); });
-    }
-  } catch (e) {}
 
   // Incidents / blotter (administrative records only)
   const INC_CAT = ["Noise complaint", "Boundary dispute", "Unpaid debt", "Neighbor dispute", "Stray animals", "Property damage", "Verbal altercation", "Illegal parking"];
   const INC_ST = ["Recorded", "Under Review", "For Mediation", "Mediation Scheduled", "Resolved", "Resolved", "Referred", "Closed"];
-  const incidents = Array.from({ length: 30 }, (_, i) => { const a = pick(verified), b = pick(verified.filter((x) => x.barangay === a.barangay)), st = pick(INC_ST); return { id: `BLT-${CODE[a.barangay]}-2026-${pad(214 - i, 3)}`, barangay: a.barangay, date: daysAgo(int(0, 75)), time: `${pad(int(6, 21), 2)}:${pick(["00", "15", "30", "45"])}`, purok: a.purok, location: `${pick(STREETS)}, ${a.purok}`, category: pick(INC_CAT), complainant: fullName(a), respondent: fullName(b), assigned: pick(["Kgd. Arnel Bacalso", "Kgd. Rowena Torres", "Lupon: Noel Gomez"]), mediation: st === "Mediation Scheduled" ? "2026-12-" + int(14, 22) + " 9:00 AM" : "", status: st, description: "Parties were advised to appear before the Lupong Tagapamayapa for amicable settlement." }; }).sort((a, b) => b.date.localeCompare(a.date));
+  const incidents = Array.from({ length: 30 }, (_, i) => { const a = pick(verified), b = pick(verified.filter((x) => x.barangay === a.barangay)), st = pick(INC_ST); return { id: `BLT-${CODE[a.barangay]}-2026-${pad(214 - i, 3)}`, barangay: a.barangay, date: daysAgo(int(0, 75)), time: `${pad(int(6, 21), 2)}:${pick(["00", "15", "30", "45"])}`, location: `${pick(STREETS)}, ${a.purok}`, category: pick(INC_CAT), complainant: fullName(a), respondent: fullName(b), assigned: pick(["Kgd. Arnel Bacalso", "Kgd. Rowena Torres", "Lupon: Noel Gomez"]), mediation: st === "Mediation Scheduled" ? "2026-12-" + int(14, 22) + " 9:00 AM" : "", status: st, description: "Parties were advised to appear before the Lupong Tagapamayapa for amicable settlement." }; }).sort((a, b) => b.date.localeCompare(a.date));
 
   // Users
   const users = [
-    { id: "USR-001", name: "Ramon Delos Santos", email: "admin@southerndavao.gov.ph", role: "Administrator", barangay: "Southern Davao", status: "Active", mfa: true, last: "Today, 8:02 AM" },
-    { id: "USR-002", name: "Ma. Teresa L. Abellana", email: "secretary@southerndavao.gov.ph", role: "Secretary", barangay: "Southern Davao", status: "Active", mfa: true, last: "Today, 9:14 AM" },
-    { id: "USR-003", name: "Ronald Cabahug", email: "r.cabahug@southerndavao.gov.ph", role: "Staff", barangay: "Southern Davao", status: "Active", mfa: false, last: "Today, 7:48 AM" },
-    { id: "USR-004", name: "Jessa Lumantas", email: "j.lumantas@southerndavao.gov.ph", role: "Staff", barangay: "Southern Davao", status: "Active", mfa: false, last: "Yesterday, 4:31 PM" },
-    { id: "USR-005", name: "Mark Villanueva", email: "m.villanueva@southerndavao.gov.ph", role: "Staff", barangay: "Southern Davao", status: "Active", mfa: false, last: "Dec 9, 3:10 PM" },
-    { id: "USR-006", name: "Liza Ybañez", email: "l.ybanez@southerndavao.gov.ph", role: "Staff", barangay: "Southern Davao", status: "Locked", mfa: false, last: "Dec 2, 10:05 AM" },
-    { id: "USR-007", name: "Hon. Rogelio M. Dacanay", email: "captain@southerndavao.gov.ph", role: "Official", barangay: "Southern Davao", status: "Active", mfa: true, last: "Dec 10, 6:22 PM" },
-    { id: "USR-008", name: "Kgd. Arnel Bacalso", email: "a.bacalso@southerndavao.gov.ph", role: "Official", barangay: "Southern Davao", status: "Active", mfa: false, last: "Dec 8, 1:40 PM" },
-    { id: "USR-009", name: "Paolo Navarro", email: "p.navarro@southerndavao.gov.ph", role: "Staff", barangay: "Southern Davao", status: "Deactivated", mfa: false, last: "Oct 30, 9:00 AM" },
+    { id: "USR-001", name: "Ramon Delos Santos", email: "admin@example.test", role: "Administrator", barangay: BARANGAY.name, status: "Active", mfa: true, last: "Today, 8:02 AM" },
+    { id: "USR-002", name: "Ma. Teresa L. Abellana", email: "secretary@example.test", role: "Secretary", barangay: BARANGAY.name, status: "Active", mfa: true, last: "Today, 9:14 AM" },
+    { id: "USR-003", name: "Ronald Cabahug", email: "staff1@example.test", role: "Staff", barangay: BARANGAY.name, status: "Active", mfa: false, last: "Today, 7:48 AM" },
+    { id: "USR-004", name: "Jessa Lumantas", email: "staff2@example.test", role: "Staff", barangay: BARANGAY.name, status: "Active", mfa: false, last: "Yesterday, 4:31 PM" },
+    { id: "USR-005", name: "Mark Villanueva", email: "staff3@example.test", role: "Staff", barangay: BARANGAY.name, status: "Active", mfa: false, last: "Dec 9, 3:10 PM" },
+    { id: "USR-006", name: "Liza Ybañez", email: "staff4@example.test", role: "Staff", barangay: BARANGAY.name, status: "Locked", mfa: false, last: "Dec 2, 10:05 AM" },
+    { id: "USR-007", name: BARANGAY.captain || "Barangay Official", email: "official1@example.test", role: "Official", barangay: BARANGAY.name, status: "Active", mfa: true, last: "Dec 10, 6:22 PM" },
+    { id: "USR-008", name: "Barangay Councilor", email: "official2@example.test", role: "Official", barangay: BARANGAY.name, status: "Active", mfa: false, last: "Dec 8, 1:40 PM" },
+    { id: "USR-009", name: "Former Staff", email: "formerstaff@example.test", role: "Staff", barangay: BARANGAY.name, status: "Deactivated", mfa: false, last: "Oct 30, 9:00 AM" },
   ];
 
   const audit = [
     { t: "Today 09:41", user: "Ma. Teresa Abellana", action: "Approved", record: "REQ-0896 · Barangay Clearance", result: "Success", ip: "10.0.4.21", kind: "doc" },
     { t: "Today 09:32", user: "Ronald Cabahug", action: "Updated", record: "RES-2026-0041 · contact number", result: "Success", ip: "10.0.4.33", kind: "edit" },
-    { t: "Today 09:15", user: "unknown", action: "Failed login (5×)", record: "admin@southerndavao.gov.ph", result: "Blocked", ip: "112.198.77.4", kind: "sec" },
-    { t: "Today 08:58", user: "Jessa Lumantas", action: "Synced offline batch", record: "12 census entries · Purok 4", result: "Success", ip: "Tablet-03", kind: "sync" },
+    { t: "Today 09:15", user: "unknown", action: "Failed login (5×)", record: "admin@example.test", result: "Blocked", ip: "112.198.77.4", kind: "sec" },
+    { t: "Today 08:58", user: "Jessa Lumantas", action: "Synced offline batch", record: `12 census entries · ${PUROKS[3] || "Purok"}`, result: "Success", ip: "Tablet-03", kind: "sync" },
     { t: "Today 08:40", user: "Ma. Teresa Abellana", action: "Viewed restricted field", record: "RES-2026-0018 · PWD details", result: "Success", ip: "10.0.4.21", kind: "sec" },
     { t: "Today 08:02", user: "Ramon Delos Santos", action: "Signed in (MFA)", record: "Administrator account", result: "Success", ip: "10.0.4.10", kind: "auth" },
     { t: "Yesterday 17:20", user: "System", action: "Automated backup", record: "bims_db_2026-12-10.sql.enc", result: "Success", ip: "—", kind: "sys" },
@@ -280,10 +263,10 @@ window.BIMS = window.BIMS || {};
   ];
 
   const syncQueue = [
-    { id: "Q-118", what: "New resident · Purok 6 census", device: "Tablet-02 (Mark V.)", queued: "Today 10:12", status: "Pending" },
+    { id: "Q-118", what: `New resident · ${PUROKS[5] || PUROKS[0] || "Purok"} census`, device: "Tablet-02 (Mark V.)", queued: "Today 10:12", status: "Pending" },
     { id: "Q-117", what: "Household update · HH-0031", device: "Tablet-02 (Mark V.)", queued: "Today 10:05", status: "Pending" },
     { id: "Q-116", what: "New resident · possible duplicate of RES-2026-0077", device: "Tablet-03 (Jessa L.)", queued: "Today 08:51", status: "Conflict" },
-    { id: "Q-115", what: "12 census entries · Purok 4", device: "Tablet-03 (Jessa L.)", queued: "Today 08:20", status: "Synced" },
+    { id: "Q-115", what: `12 census entries · ${PUROKS[3] || PUROKS[0] || "Purok"}`, device: "Tablet-03 (Jessa L.)", queued: "Today 08:20", status: "Synced" },
   ];
 
   const errors = [
@@ -295,12 +278,12 @@ window.BIMS = window.BIMS || {};
 
   const notifications = [
     { icon: "file-check-2", text: "<b>6 document requests</b> waiting for review", when: "5 min ago", href: "documents.html" },
-    { icon: "user-plus", text: "<b>Online registration</b> from Purok 3 needs verification", when: "22 min ago", href: "residents.html" },
+    { icon: "user-plus", text: `<b>Online registration</b> from ${PUROKS[2] || PUROKS[0] || "a purok"} needs verification`, when: "22 min ago", href: "residents.html" },
     { icon: "shield-alert", text: "<b>Blocked login</b> attempts on an admin account", when: "1 h ago", href: "audit.html" },
     { icon: "refresh-cw", text: "<b>1 sync conflict</b> from Tablet-03", when: "2 h ago", href: "system.html" },
   ];
 
-  // SAMPLE = true marks this as demonstration data (shown on exported reports). Set false with real data.
-  BIMS.data = { SAMPLE: true, DOC_FLOW, DOC_STATUSES, PICKUP, BARANGAY, BARANGAYS, CODE, PUROKS, PUROK_CODES, purokCode, nextHhNo, STREETS, residents, households, properties, rentals, businesses, farmers, census, lifeEvents, documents, DOC_TYPES, incidents, users, audit, backups, syncQueue, errors, notifications, STAFF, TRIBES };
+  BIMS.data = { DOC_FLOW, DOC_STATUSES, PICKUP, trackCode, BARANGAY, BARANGAYS, CODE, PUROKS, STREETS, residents, households, properties, rentals, businesses, businessCategories: BIZ_CAT, farmers, census, lifeEvents, documents, DOC_TYPES, incidents, users, audit, backups, syncQueue, errors, notifications, STAFF, TRIBES };
   BIMS.util = Object.assign(BIMS.util || {}, { fullName, byId, today, iso, daysAgo, pad });
 })();
+
