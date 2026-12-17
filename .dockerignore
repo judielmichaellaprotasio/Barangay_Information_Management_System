@@ -1,0 +1,9 @@
+**
+!staff-portal/
+!staff-portal/public/
+!staff-portal/public/**
+!staff-portal/src/
+!staff-portal/src/**
+!docker/
+!docker/apache-vhost.conf
+!docker/security.conf

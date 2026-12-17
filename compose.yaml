@@ -1,0 +1,40 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:80"
+    environment:
+      BIMS_APP_ENV: ${BIMS_APP_ENV:-development}
+      BIMS_DB_DSN: "mysql:host=db;dbname=${MYSQL_DATABASE:?Run scripts/setup-local.ps1};charset=utf8mb4"
+      BIMS_DB_USER: ${MYSQL_USER:?Run scripts/setup-local.ps1}
+      BIMS_DB_PASSWORD: ${MYSQL_PASSWORD:?Run scripts/setup-local.ps1}
+      BIMS_LOG_HMAC_KEY: ${BIMS_LOG_HMAC_KEY:?Run scripts/setup-local.ps1}
+      BIMS_SESSION_COOKIE_SECURE: ${BIMS_SESSION_COOKIE_SECURE:-0}
+      BIMS_LOGIN_MAX_ATTEMPTS: ${BIMS_LOGIN_MAX_ATTEMPTS:-5}
+      BIMS_LOGIN_WINDOW_SECONDS: ${BIMS_LOGIN_WINDOW_SECONDS:-900}
+      BIMS_LOGIN_BLOCK_SECONDS: ${BIMS_LOGIN_BLOCK_SECONDS:-900}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?Run scripts/setup-local.ps1}
+      MYSQL_USER: ${MYSQL_USER:?Run scripts/setup-local.ps1}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Run scripts/setup-local.ps1}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Run scripts/setup-local.ps1}
+    volumes:
+      - bims_mysql_data:/var/lib/mysql
+      - ./database/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+volumes:
+  bims_mysql_data:
