@@ -1,0 +1,5 @@
+bck-end/.env
+bck-end/storage/uploads/*
+!bck-end/storage/uploads/.htaccess
+bck-end/storage/logs/*
+!bck-end/storage/logs/.htaccess

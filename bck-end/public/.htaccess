@@ -1,0 +1,23 @@
+# BIMS public docroot — route the API to the front controller.
+# Apache (XAMPP or any LAMP host) with mod_rewrite enabled.
+
+Options -Indexes
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # Any request that is not a real file or directory in /public goes to index.php
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^ index.php [QSA,L]
+</IfModule>
+
+# Never serve dotfiles
+<FilesMatch "^\.">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>

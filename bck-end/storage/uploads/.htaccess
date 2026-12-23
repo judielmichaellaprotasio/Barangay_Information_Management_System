@@ -1,0 +1,18 @@
+# storage/uploads — evidence files live OUTSIDE the web root by design.
+# This .htaccess is defense-in-depth: if this directory is ever exposed
+# directly (misconfigured host, docroot pointing at the repo), block it
+# entirely — files are only reachable through authorized, audited
+# download endpoints in the API.
+
+# Apache >= 2.4
+<IfModule mod_authz_core.c>
+  Require all denied
+</IfModule>
+# Apache 2.2 fallback
+<IfModule !mod_authz_core.c>
+  Order allow,deny
+  Deny from all
+</IfModule>
+
+# Extra hardening
+Options -Indexes -ExecCGI
